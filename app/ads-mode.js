@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  adsProfit, adsTimeZone, buildExample, exampleOffers, exampleProducts, filterExample, gateways, getPeriod,
-  onlyAds, ownedChannels, paymentNames, platforms, previousPeriod, summarizeAds, todayInPanel,
+  adsProfit, gateways, getPeriod, onlyAds, ownedChannels, paymentNames, platforms, summarizeAds, todayInPanel,
 } from "../lib/ads-example";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -35,27 +34,6 @@ const dateRange = (period) => [period.start, period.end].map((day) => fullDate.f
 const expenseDefaults = { revenueTax: null, adTax: null, perSale: null };
 const preferenceDefaults = { origin: false, campaign: false };
 
-function exportExample(events, period) {
-  const cell = (input) => {
-    const value = typeof input === "number" ? input.toFixed(2).replace(".", ",") : String(input ?? "");
-    const safe = typeof input !== "number" && /^[=+@\-\s]/.test(value) ? "'" + value : value;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  const rows = [["Conjunto de dados", "Pedido", "Data", "Hora de São Paulo", "Produto", "Gateway", "Status", "Origem", "Campanha", "Anúncio", "Posicionamento", "Pagamento", "Valor em BRL"]];
-  for (const event of events) {
-    if (event.status === "checkout") continue;
-    const signed = event.status === "refunded" || event.status === "chargeback" ? -event.cents : event.cents;
-    rows.push(["Exemplo", event.id, event.day, String(event.hour).padStart(2, "0") + ":00", event.product, event.gateway, statusLabels[event.status], platformName(originId(event)), event.campaign, event.ad, event.placement, paymentNames[event.payment], signed == null ? "" : signed / 100]);
-  }
-  const csv = rows.map((row) => row.map(cell).join(";")).join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "ads-exemplo-" + period.start + "-" + period.end + ".csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function getCosts(expenses) {
   return { ...expenses, perSale: expenses.perSale == null ? null : Math.round(expenses.perSale * 100) };
 }
@@ -80,7 +58,7 @@ function AdsFilters({ preset, setPreset, custom, setCustom, account, setAccount,
           <label>Até<input type="date" value={custom.end} onChange={(e) => setCustom({ ...custom, end: e.target.value })} /></label>
         </>}
         <label>Conta de anúncio<select value={account} onChange={(e) => setAccount(e.target.value)}><option value="">Todas as contas</option>{campaigns.map((campaign) => <option value={campaign.platform} key={campaign.id}>{campaign.account}</option>)}</select></label>
-        <label>Produto<select value={offer} onChange={(e) => setOffer(e.target.value)}><option value="">Todos os produtos</option>{exampleOffers.map((name, index) => <option key={name} value={name}>{exampleProducts[index]}</option>)}</select></label>
+        <label>Produto<select value={offer} onChange={(e) => setOffer(e.target.value)} disabled><option value="">Conecte um gateway primeiro</option></select></label>
         <div className="ads-context"><strong>BRL</strong><span>São Paulo · horário local</span></div>
       </div>
     </section>
@@ -182,12 +160,12 @@ function NotificationPreview({ preferences, onPreference }) {
   return (
     <section className="panel ads-notification">
       <h2>Aviso de venda</h2>
-      <p className="ads-note">Escolha os detalhes da prévia. O envio ao celular depende da integração de notificações.</p>
+      <p className="ads-note">Escolha os detalhes do aviso. O envio ao celular depende da integração de notificações.</p>
       <div className="ads-options">
         <label><input type="checkbox" checked={preferences.origin} onChange={(event) => onPreference("origin", event.target.checked)} /> Incluir origem da venda</label>
         <label><input type="checkbox" checked={preferences.campaign} onChange={(event) => onPreference("campaign", event.target.checked)} /> Incluir nome da campanha</label>
       </div>
-      <div className="ads-notification-sample" role="status"><strong>Venda aprovada · R$ 119,00</strong><p>{["Curso Exemplo", preferences.origin && "Google Ads", preferences.campaign && "Pesquisa de marca"].filter(Boolean).join(" · ")}</p></div>
+      <div className="ads-notification-sample" role="status"><strong>Aguardando a primeira venda</strong><p>O aviso será habilitado quando uma integração real estiver configurada.</p></div>
     </section>
   );
 }
@@ -196,8 +174,8 @@ function ExpenseSettings({ expenses, onExpenses }) {
   const fields = [["revenueTax", "Imposto sobre vendas (%)", 100], ["adTax", "Imposto sobre anúncios (%)", 100], ["perSale", "Custo por venda (R$)", undefined]];
   return (
     <details className="ads-expense-settings">
-      <summary>Configurar custos da prévia</summary>
-      <p className="ads-note">Preencha os três campos para calcular lucro e ROI. Informe 0 quando o custo não se aplicar.</p>
+      <summary>Configurar custos</summary>
+      <p className="ads-note">Preencha os três campos para calcular lucro e ROI quando os dados reais começarem a chegar. Informe 0 quando o custo não se aplicar.</p>
       <div className="ads-filters">
         {fields.map(([key, label, max]) => <label key={key}>{label}<input type="number" min="0" max={max} step="0.01" value={expenses[key] ?? ""} onChange={(event) => {
           const value = event.target.valueAsNumber;
@@ -230,7 +208,7 @@ function AdsOverview({ data, previous, period, expenses, onExpenses, onCampaigns
   const steps = [["Checkouts iniciados", current.checkout], ["Compras principais", current.principalSales], ["Upsell 1", current.upsell1], ["Upsell 2", current.upsell2]];
   return (
     <div className="ads-overview-stack">
-      <div className="ads-integration-strip"><div><p><strong>Integrações em espera</strong></p><p>As plataformas e os gateways estão na prévia. Conecte as fontes para cruzar investimento e vendas confirmadas.</p></div><button className="secondary" onClick={onConnect}>Ver conexões</button></div>
+      <div className="ads-integration-strip"><div><p><strong>Integrações aguardando conexão</strong></p><p>Conecte as plataformas e os gateways para cruzar investimento e vendas confirmadas.</p></div><button className="secondary" onClick={onConnect}>Ver conexões</button></div>
       <div className="ads-summary">
         <section className="balance-panel ads-revenue">
           <h2>Faturamento líquido</h2>
@@ -247,7 +225,7 @@ function AdsOverview({ data, previous, period, expenses, onExpenses, onCampaigns
         <PaymentBreakdown events={data.events} />
         <section className="panel">
           <h2>Conciliação do período</h2>
-          <p className="ads-note">Os valores abaixo usam os pedidos e estornos da prévia.</p>
+          <p className="ads-note">Os valores aparecem quando os pedidos e estornos forem recebidos dos gateways.</p>
           <dl className="ads-funnel">{reconciliation.map(([name, amount]) => <div key={name}><dt>{name}</dt><dd>{money(amount)}</dd></div>)}</dl>
           <ExpenseSettings expenses={expenses} onExpenses={onExpenses} />
         </section>
@@ -303,7 +281,7 @@ function Campaigns({ campaigns, data, expenses }) {
       <div className="panel-head"><div><h2>{group ? "Anúncios" : campaign ? "Conjuntos" : "Campanhas"}</h2><p className="ads-note">{[campaign?.name, group?.name].filter(Boolean).join(" / ") || "Abra uma campanha para ver seus conjuntos e anúncios."}</p></div>
         {campaign && <button className="secondary" onClick={() => group ? setGroupId("") : setCampaignId("")}>{group ? "Voltar aos conjuntos" : "Voltar às campanhas"}</button>}</div>
       {levels.length ? <AdsTable label="Desempenho por campanha" headings={["Nome", "Status", "Orçamento diário", "Gasto", "Vendas", "Faturamento", "CPA", "ROAS", "ROI", "Lucro"]}>
-        {levels.map((row) => <tr key={row.id}><th scope="row">{row.open ? <button className="text-button" onClick={row.open}>{row.name}</button> : row.name}{row.platform && <small>{platformName(row.platform)}</small>}</th><td>Ativo · exemplo</td><td>{money(row.budget ?? null)}</td><PerformanceCells data={onlyAds(data, row.adIds)} expenses={expenses} /></tr>)}
+        {levels.map((row) => <tr key={row.id}><th scope="row">{row.open ? <button className="text-button" onClick={row.open}>{row.name}</button> : row.name}{row.platform && <small>{platformName(row.platform)}</small>}</th><td>Aguardando conexão</td><td>{money(row.budget ?? null)}</td><PerformanceCells data={onlyAds(data, row.adIds)} expenses={expenses} /></tr>)}
       </AdsTable> : <p className="empty">Nenhuma campanha com os filtros atuais.</p>}
     </section>
   );
@@ -350,13 +328,11 @@ function Connections() {
 }
 
 function CreativeBatches({ campaigns, data, offer, expenses }) {
-  const [batch, setBatch] = useState("Leva 01");
-  const entries = campaigns.flatMap((campaign) => campaign.groups.map(({ ad }) => ({ ...ad, platform: campaign.platform }))).filter((ad) => ad.batch === batch);
+  const entries = campaigns.flatMap((campaign) => campaign.groups.map(({ ad }) => ({ ...ad, platform: campaign.platform })));
   const stats = summarizeAds(onlyAds(data, entries.map(({ id }) => id)));
   return (
     <section className="panel">
-      <div className="panel-head"><div><h2>Levas de criativos</h2><p className="ads-note">{offer || "Todas as ofertas"} · {entries.length} anúncios · Investimento: {money(stats.cost)}</p></div>
-        <select aria-label="Leva de criativos" value={batch} onChange={(e) => setBatch(e.target.value)}><option>Leva 01</option><option>Leva 02</option></select></div>
+      <div className="panel-head"><div><h2>Levas de criativos</h2><p className="ads-note">As levas e os criativos aparecerão após conectar uma conta de anúncio.</p></div></div>
       {entries.length ? <AdsTable label="Indicadores dos criativos" headings={["Criativo", "Plataforma", "Gasto", "Vendas", "Faturamento", "CPA", "ROAS", "ROI", "Lucro"]}>
         {entries.map((ad) => <tr key={ad.id}><th scope="row">{ad.name}</th><td>{platformName(ad.platform)}</td><PerformanceCells data={onlyAds(data, [ad.id])} expenses={expenses} /></tr>)}
       </AdsTable> : <p className="empty">Nenhum criativo com os filtros atuais.</p>}
@@ -369,18 +345,16 @@ export function AdsMode({ Icon, dark, onToggleTheme, userId }) {
   const [preset, setPreset] = useState("7");
   const [account, setAccount] = useState("");
   const [offer, setOffer] = useState("");
-  const [today, setToday] = useState(todayInPanel);
+  const today = todayInPanel();
   const [custom, setCustom] = useState(() => getPeriod(todayInPanel(), "7"));
-  const [refreshMessage, setRefreshMessage] = useState("");
   const [expenses, setExpenses] = useState(expenseDefaults);
   const [preferences, setPreferences] = useState(preferenceDefaults);
-  const example = useMemo(() => buildExample(today), [today]);
   const period = getPeriod(today, preset, custom);
   const invalid = !period.start || !period.end || period.start > period.end || period.end > today ||
     period.start < getPeriod(period.end || today, "12m").start;
-  const data = useMemo(() => invalid ? null : filterExample(example, period, account, offer), [example, period.start, period.end, account, offer, invalid]);
-  const earlier = useMemo(() => invalid ? null : filterExample(example, previousPeriod(period), account, offer), [example, period.start, period.end, account, offer, invalid]);
-  const campaigns = example.campaigns.filter((item) => (!account || item.platform === account) && (!offer || item.offer === offer));
+  const data = useMemo(() => ({ spend: [], events: [] }), []);
+  const earlier = useMemo(() => ({ spend: [], events: [] }), []);
+  const campaigns = [];
   const currentTitle = navigation.find(([id]) => id === view)[1];
   const preferenceKey = "ads:notification:" + userId;
 
@@ -408,11 +382,6 @@ export function AdsMode({ Icon, dark, onToggleTheme, userId }) {
     setView("campaigns");
   }
 
-  function refreshExample() {
-    setToday(todayInPanel());
-    setRefreshMessage("Prévia atualizada às " + new Intl.DateTimeFormat("pt-BR", { timeZone: adsTimeZone, timeStyle: "short" }).format(new Date()) + ".");
-  }
-
   return (
     <>
       <nav className="main-nav ads-nav" aria-label="Navegação ADS">
@@ -420,16 +389,14 @@ export function AdsMode({ Icon, dark, onToggleTheme, userId }) {
       </nav>
       <main className="workspace-content ads-content" id="workspace-content">
         <div className="page-heading">
-          <div><h1>{view === "dashboard" ? "Central de ADS" : currentTitle}</h1><p>Prévia com dados de exemplo.</p></div>
+          <div><h1>{view === "dashboard" ? "Central de ADS" : currentTitle}</h1><p>Conecte suas fontes para começar a ver números reais.</p></div>
           <div className="ads-actions">
             <button className="secondary" aria-pressed={dark} onClick={onToggleTheme}>Tema escuro</button>
-            {view !== "connections" && <button className="secondary" onClick={refreshExample}>Atualizar prévia</button>}
-            {(view === "dashboard" || view === "sales") && <button className="primary ads-export" disabled={!data?.events.some(({ status }) => status !== "checkout")} onClick={() => exportExample(data.events, period)}>Exportar CSV</button>}
           </div>
         </div>
         {view !== "connections" && <>
-          <AdsFilters {...{ preset, setPreset, custom, setCustom, account, setAccount, offer, setOffer, period, invalid }} campaigns={example.campaigns} />
-          <p className="ads-note ads-source-note" role="status">Cotação: valores já em BRL · Sincronização real: pendente{refreshMessage && " · " + refreshMessage}</p>
+          <AdsFilters {...{ preset, setPreset, custom, setCustom, account, setAccount, offer, setOffer, period, invalid }} campaigns={campaigns} />
+          <p className="ads-note ads-source-note" role="status">Moeda: BRL · Fuso: São Paulo · Sincronização real: ainda não configurada</p>
         </>}
         {view === "connections" ? <Connections /> : invalid ? <p className="notice" role="alert">Escolha um intervalo válido de até 12 meses, encerrado até hoje.</p> : <>
           {view === "dashboard" && <AdsOverview data={data} previous={earlier} period={period} expenses={expenses}
