@@ -59,7 +59,7 @@ export function Brand() {
 
 function accountBalance(item) {
   const value = item.available_balance ?? item.current_balance;
-  return value == null ? "—" : money.format(Number(value));
+  return money.format(Number(value ?? 0));
 }
 
 function displayDate(date) {
@@ -98,7 +98,7 @@ function BalancePanel({ accounts, totalCash, onNavigate }) {
   return (
     <section className="balance-panel" aria-labelledby="balance-title">
       <div className="balance-head"><h2 id="balance-title">Saldo disponível</h2><span><Icon name="bank" size={15} /> BRL</span></div>
-      <strong className="balance-number">{cashAccountCount ? money.format(totalCash) : "—"}</strong>
+      <strong className="balance-number">{money.format(totalCash || 0)}</strong>
       <p>{cashAccountCount ? `${cashAccountCount} ${cashAccountCount === 1 ? "conta com saldo em dinheiro" : "contas com saldo em dinheiro"}` : "As contas sincronizadas aparecem aqui."}</p>
       <div className="balance-accounts">
         {accounts.slice(0, 2).map((account) => <AccountRow key={account.id} account={account} />)}

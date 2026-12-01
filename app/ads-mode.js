@@ -10,7 +10,6 @@ const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFracti
 const signedPercent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const shortDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
-const noData = "Sem dados";
 const periods = [["1", "Hoje"], ["yesterday", "Ontem"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"], ["6m", "6 meses"], ["12m", "12 meses"], ["custom", "Personalizado"]];
 
 const navigation = [
@@ -22,10 +21,10 @@ const navigation = [
 ];
 const statusLabels = { approved: "Aprovada", pending: "Pendente", refunded: "Reembolso", chargeback: "Chargeback", checkout: "Checkout iniciado" };
 
-const money = (cents) => cents === null ? noData : currency.format(cents / 100);
-const multiple = (value) => value === null ? noData : ratio.format(value) + "×";
-const integer = (value) => value === null ? noData : number.format(value);
-const percentage = (value) => value === null ? noData : percent.format(value);
+const money = (cents) => currency.format((cents ?? 0) / 100);
+const multiple = (value) => ratio.format(value ?? 0) + "×";
+const integer = (value) => number.format(value ?? 0);
+const percentage = (value) => percent.format(value ?? 0);
 const formatDay = (day) => shortDate.format(new Date(day + "T00:00:00Z"));
 const originNames = Object.fromEntries([...platforms, ...ownedChannels].map((item) => [item.id, item.name]));
 const platformName = (id) => originNames[id] || "Sem origem";
@@ -204,7 +203,7 @@ function AdsOverview({ data, previous, period, expenses, onExpenses, onCampaigns
     ["ARPU", current.arpu, before.arpu, money],
   ];
   const reconciliation = [["Pendentes", current.pendingAmount], ["Reembolsos", current.refundedAmount], ["Chargebacks", current.chargebackAmount], ["Imposto de vendas", profit.tax]];
-  const tracking = [["Vendas via UTM", integer(current.utmSales)], ["Faturamento via UTM", money(current.utmRevenue)], ["Campanhas com UTM", integer(current.utmCampaigns)], ["Acessos ao checkout", data.events.length ? integer(current.checkout) : noData]];
+  const tracking = [["Vendas via UTM", integer(current.utmSales)], ["Faturamento via UTM", money(current.utmRevenue)], ["Campanhas com UTM", integer(current.utmCampaigns)], ["Acessos ao checkout", integer(current.checkout)]];
   const steps = [["Checkouts iniciados", current.checkout], ["Compras principais", current.principalSales], ["Upsell 1", current.upsell1], ["Upsell 2", current.upsell2]];
   return (
     <div className="ads-overview-stack">
@@ -243,7 +242,7 @@ function AdsOverview({ data, previous, period, expenses, onExpenses, onCampaigns
         <section className="panel">
           <h2>Funil de vendas</h2>
           <p className="ads-note">Contagem de eventos por etapa no período.</p>
-          <dl className="ads-funnel">{steps.map(([name, count]) => <div key={name}><dt>{name}</dt><dd>{data.events.length ? integer(count) : noData}</dd></div>)}</dl>
+          <dl className="ads-funnel">{steps.map(([name, count]) => <div key={name}><dt>{name}</dt><dd>{integer(count)}</dd></div>)}</dl>
         </section>
       </div>
       <NotificationPreview preferences={preferences} onPreference={onPreference} />
