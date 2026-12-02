@@ -47,6 +47,7 @@ function Login({ onSession }) {
 function Dashboard({ session, onLogout }) {
   const [section, setSection] = useState("financeiro");
   const [accounts, setAccounts] = useState([]);
+  const [connections, setConnections] = useState([]);
   const [cards, setCards] = useState([]);
   const [recurring, setRecurring] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -57,20 +58,23 @@ function Dashboard({ session, onLogout }) {
   const [categoryKind, setCategoryKind] = useState("expense");
   const [expenseForm, setExpenseForm] = useState({ description: "", amount: "", category_id: "", expense_group: "subscription", due_date: new Date().toISOString().slice(0, 10) });
 
-  async function loadData() {
+  async function loadData(background = false) {
     if (!supabase) return;
-    setLoading(true);
-    const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult] = await Promise.all([
+    if (!background) setLoading(true);
+    const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult, connectionsResult] = await Promise.all([
       supabase.from("profiles").select("user_id").eq("user_id", session.user.id).maybeSingle(),
       supabase.from("financial_accounts").select("id,name,account_type,balance_kind,current_balance,available_balance").order("name"),
       supabase.from("cards").select("id,name,brand,last4,credit_limit,available_credit,closing_day,due_day").order("name"),
       supabase.from("recurring_expenses").select("id,name,expected_amount,frequency,start_date,end_date,next_due_date,is_active,category_id").eq("is_active", true).order("next_due_date", { ascending: true }),
       supabase.from("categories").select("id,name,kind").order("name"),
-      supabase.from("manual_entries").select("id,description,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true })
+      supabase.from("manual_entries").select("id,description,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
+      supabase.from("financial_connections").select("id,external_item_id,display_name,last_synced_at").eq("provider", "pluggy").order("display_name")
     ]);
     if (!profileResult.data) await supabase.from("profiles").upsert({ user_id: session.user.id, timezone: "America/Sao_Paulo" });
     setAccounts(accountsResult.data || []); setCards(cardsResult.data || []); setRecurring(recurringResult.data || []); setCategories(categoriesResult.data || []); setManualEntries(entriesResult.data || []);
     setLoading(false);
+    setConnections(connectionsResult.data || []);
+    if (connectionsResult.error || accountsResult.error || cardsResult.error) setNotice("Não foi possível carregar todas as contas. Atualize a página para tentar novamente.");
   }
 
   useEffect(() => { loadData(); }, []);
@@ -113,6 +117,8 @@ function Dashboard({ session, onLogout }) {
       section={section}
       onNavigate={setSection}
       accounts={accounts}
+      connections={connections}
+      refreshAccounts={() => loadData(true)}
       cards={cards}
       categories={categories}
       manualEntries={manualEntries}
