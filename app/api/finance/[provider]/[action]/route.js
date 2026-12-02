@@ -36,10 +36,10 @@ export async function POST(request, context) {
       owner=data.user_id;
     }
     const observed = new Date().toISOString();
-    let balance;
-    try { balance = await readGatewayBalance(provider,process.env); }
+    let report;
+    try { report = await readGatewayBalance(provider,process.env,fetch,true); }
     catch (error) { return reply(502,action === "sync" ? error.message : "Falha ao consultar o saldo."); }
-    const {error} = await db.rpc("save_gateway_balance",{owner_id:owner,gateway:provider,balance,observed});
+    const {error} = await db.rpc("save_gateway_report",{owner_id:owner,gateway:provider,balance:report.balance,summary:report.summary,observed});
     return error ? reply(503,"Falha ao salvar o saldo.") : reply(200);
   } catch {
     return reply(503,"Não foi possível concluir a sincronização.");

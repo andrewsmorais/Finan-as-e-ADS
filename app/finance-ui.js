@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { InstallApp } from "./install-app";
+import { useState, useEffect, useMemo } from "react";
 import { AdsMode } from "./ads-mode";
 import { PluggyPanel } from "./pluggy-panel";
-import { GatewayConnections } from "./gateway-connections";
-import { BankExpenses, BankStatement, CardHistory } from "./bank-history";
+import { GatewayConnections, SalesSummary } from "./gateway-connections";
+import { ExpenseExplorer, ReviewQueue, Notices } from "./finance-inbox";
+import { brazilDay, plannedExpenses, upcomingTotal } from "../lib/finance-planning.mjs";
+import { FinanceHistory, useFinanceHistory, BankExpenses, BankStatement, CardHistory } from "./bank-history";
 import "./ads.css";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -36,6 +39,8 @@ const sections = [
   ["extrato", "Extrato", "receipt"],
   ["despesas", "Despesas", "receipt"],
   ["cartoes", "Cartões", "card"],
+  ["revisao","Para categorizar","receipt"],
+  ["avisos","Avisos","clock"],
 ];
 
 const expenseTypes = [
@@ -93,6 +98,10 @@ function cardName(card) {
 }
 
 function CreditCard({ card, onSelect, selected }) {
+  const today=brazilDay();
+  const bills=card.reported_bills || [];
+  const upcoming=bills.filter(b=>b.due>=today && b.remaining>0);
+  const latest=bills.filter(b=>b.due<today).at(-1);
   return (
     <article className="credit-card">
       <div className="credit-top"><Icon name="card" /><small>{card.brand || "Cartão"}</small></div>
@@ -101,7 +110,11 @@ function CreditCard({ card, onSelect, selected }) {
         {card.last4 && <p aria-label={`Final ${card.last4}`}>•••• {card.last4}</p>}
       </div>
       {card.available_credit != null && <div className="credit-limit"><span>Limite disponível</span><b>{money.format(Number(card.available_credit))}</b></div>}
-      {card.bill_due_on && <p>Vencimento informado: {displayDate(card.bill_due_on)}</p>}
+      {upcoming.map(b=><p key={b.id}><strong>Fatura a vencer · {money.format(b.remaining)}</strong><br/>Vence em {displayDate(b.due)}{b.remaining<b.amount && " · pagamento parcial"}</p>)}
+      {card.bill_due_on>=today && !bills.some(b=>b.due===card.bill_due_on) && <p>Vence em {displayDate(card.bill_due_on)} · valor a confirmar pelo banco</p>}
+      {!upcoming.length && !(card.bill_due_on>=today) && <p>Próxima fatura a confirmar pelo banco.</p>}
+      {!upcoming.length && latest && <p>Última fatura informada · {money.format(latest.amount)} · {displayDate(latest.due)}</p>}
+      {card.available_credit==null && <p>Limite disponível a confirmar pelo banco.</p>}
       {onSelect && <button className="secondary" aria-pressed={selected} onClick={onSelect}>Ver extrato de {cardName(card)}</button>}
     </article>
   );
@@ -122,12 +135,10 @@ function BalancePanel({ accounts, totalCash, onNavigate }) {
   );
 }
 
-function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue, cards }) {
-  const today = localDate.format(new Date());
-  const orderedCards = [...cards].sort((a,b) => (a.bill_due_on || "9999").localeCompare(b.bill_due_on || "9999"));
+function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue }) {
   const metrics = [
     ["A receber", money.format(incomeDue), "income", "Receitas pendentes"],
-    ["Despesas a vencer", money.format(expensesDue), "clock", "Inclui recorrências ativas"],
+    ["Despesas a vencer", expensesDue==null ? "…" : money.format(expensesDue), "clock", ""],
     ["Despesas pagas", money.format(expensesPaid), "check", "Lançamentos manuais"],
     ["Bancos conectados", accountCount, "bank", "Instituições vinculadas"],
   ];
@@ -137,13 +148,7 @@ function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue, cards }) 
         <article className="metric-card" key={label}>
           <div><h2>{label}</h2><Icon name={icon} size={17} /></div>
           <strong>{value}</strong>
-          <p>{detail}</p>
-          {label === "Despesas a vencer" && cards.length > 0 && <div className="bill-dates">
-            {orderedCards.map(c => <small key={c.id}><b>{cardName(c)}</b><br/>
-              {c.bill_due_on >= today ? "Vence em " + displayDate(c.bill_due_on) :
-                c.bill_due_on ? "Último vencimento informado: " + c.bill_due_on.split("-").reverse().join("/") + ". Próximo a confirmar." : "Vencimento a confirmar."}
-            </small>)}
-          </div>}
+          {detail && <p>{detail}</p>}
         </article>
       ))}
     </section>
@@ -259,6 +264,9 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
           <label>Valor<input required type="number" min="0.01" step="0.01" value={expenseForm.amount} onChange={(event) => setField("amount", event.target.value)} placeholder="0,00" /></label>
           <label>Vencimento<input required type="date" value={expenseForm.due_date} onChange={(event) => setField("due_date", event.target.value)} /></label>
           <label>Categoria<select value={expenseForm.category_id} onChange={(event) => setField("category_id", event.target.value)}><option value="">Sem categoria</option>{categories.filter((item) => item.kind === "expense").map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+          <label>Repetição<select value={expenseForm.recurrence_frequency} onChange={e=>setField("recurrence_frequency",e.target.value)}><option value="">Uma vez</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="yearly">Anual</option></select></label>
+          {expenseForm.recurrence_frequency && <label>Data final (opcional)<input type="date" min={expenseForm.due_date} value={expenseForm.series_end} onChange={e=>setField("series_end",e.target.value)}/></label>}
+          <label className="check-line"><input type="checkbox" checked={expenseForm.automatic_debit} onChange={e=>setField("automatic_debit",e.target.checked)}/>Débito automático</label>
           <button className="primary"><Icon name="plus" size={16} /> Adicionar despesa</button>
         </form>
       </section>
@@ -267,7 +275,7 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
           <h2>Próximas despesas</h2>
           {pending.length ? pending.map((item) => (
             <div className="due-row" key={item.id}>
-              <div><strong>{item.description}</strong>{item.notes && <small>{item.notes}</small>}<small>Vence em {displayDate(item.due_date)}</small></div>
+              <div><strong>{item.description}</strong>{item.notes && <small>{item.notes}</small>}<small>Vence em {displayDate(item.due_date)}{item.automatic_debit?" · Débito automático":""}</small></div>
               <b>{money.format(Number(item.amount))}</b>
               <button className="secondary" onClick={() => onMarkPaid(item)}>Paguei</button>
             </div>
@@ -291,22 +299,34 @@ const headings = {
   contas: ["Contas e saldos", "Acompanhe o saldo de cada instituição conectada."],
   extrato: ["Extrato", "Consulte os movimentos das suas contas e cartões."],
   despesas: ["Despesas", "Organize lançamentos e dê baixa nos pagamentos."],
+  revisao:["Para categorizar","Escolha a categoria dos seus gastos e salve regras por estabelecimento."],
+  avisos:["Avisos","Acompanhe suas pendências e os próximos vencimentos."],
   cartoes: ["Cartões", "Acompanhe seus cartões e organize categorias de compra."],
 };
 
 export function FinanceView({
   session, onLogout, section, onNavigate, accounts, connections, refreshAccounts, cards, categories, manualEntries,
-  totalCash, incomeDue, expensesPaid, expensesDue, loading, notice, onDismiss, ...expenseProps
+  totalCash, incomeDue, expensesPaid, recurring, loading, notice, onDismiss, ...expenseProps
 }) {
   const [adsDark, setAdsDark] = useState(true);
   const [chosenCard,setChosenCard] = useState(null);
   const activeCard = cards.find(c => c.id === chosenCard) || cards[0];
   const isAds = section === "ads";
+  const history=useFinanceHistory(isAds ? null : session.user.id, connections);
+  const today=brazilDay();
+  const planned=useMemo(()=>plannedExpenses({cards,entries:manualEntries,recurring,rows:history.rows,accounts,today}),[cards,manualEntries,recurring,history.rows,accounts,today]);
+  const expensesDue=history.status==="ready"?upcomingTotal(planned,today):null;
+  const [dark,setDark]=useState(true);
+  useEffect(()=>{try {setDark(localStorage.getItem("finance-theme")!=="light");} catch {}},[]);
+  function changeTheme(){
+    const next=!dark;setDark(next);
+    try {localStorage.setItem("finance-theme",next?"dark":"light");} catch {}
+  }
   const [title, subtitle] = headings[section] ?? [];
   const displayName = session.user.user_metadata?.name || session.user.user_metadata?.full_name || "Minha conta";
   const initial = (displayName === "Minha conta" ? session.user.email : displayName)?.charAt(0).toUpperCase() || "F";
   return (
-    <div className="workspace" data-ads-theme={isAds && adsDark ? "dark" : undefined}>
+    <FinanceHistory.Provider value={history}><div className="workspace" data-finance-theme={!isAds && dark ? "dark":undefined} data-ads-theme={isAds && adsDark ? "dark" : undefined}>
       <a className="skip-link" href="#workspace-content">Ir para o conteúdo</a>
       <header className="app-header">
         <button className="brand-button" onClick={() => onNavigate("financeiro")}><Brand /></button>
@@ -315,9 +335,10 @@ export function FinanceView({
             <button aria-pressed={section !== "ads"} onClick={() => onNavigate("financeiro")}>Finanças</button>
             <button aria-pressed={section === "ads"} onClick={() => onNavigate("ads")}>ADS</button>
           </div>
+          {!isAds && <button className="theme-switch" aria-label={dark?"Usar tema claro":"Usar tema escuro"} title={dark?"Usar tema claro":"Usar tema escuro"} onClick={changeTheme}>{dark?"☀":"☾"}</button>}
           <details className="account-menu">
             <summary aria-label="Abrir menu da conta"><span className="avatar">{initial}</span><span className="account-name">{displayName}</span><Icon name="down" size={14} /></summary>
-            <div className="account-popover"><p>{session.user.email}</p><button onClick={onLogout}><Icon name="exit" size={16} /> Sair</button></div>
+            <div className="account-popover"><p>{session.user.email}</p><InstallApp/><button onClick={onLogout}><Icon name="exit" size={16} /> Sair</button></div>
           </details>
         </div>
       </header>
@@ -338,6 +359,7 @@ export function FinanceView({
                 <div className="overview-grid">
                   <BalancePanel accounts={accounts} totalCash={totalCash} onNavigate={onNavigate} />
                   <Metrics accountCount={connections.length} cards={cards} incomeDue={incomeDue} expensesPaid={expensesPaid} expensesDue={expensesDue} />
+                  {history.status==="error" && <p role="alert">Falha ao consultar débitos. <button className="secondary" onClick={history.retry}>Tentar novamente</button></p>}
                   <MonthlyChart entries={manualEntries} />
                 </div>
                 <div className="overview-bottom">
@@ -357,6 +379,7 @@ export function FinanceView({
                   return <details className="bank-series" key={bank.id}>
                     <summary><strong>{bank.display_name}</strong></summary>
                     {linked.filter(a => a.balance_kind !== "credit").map(a => <AccountRow key={a.id} account={a}/>)}
+                    {bank.sales_summary && <SalesSummary report={bank.sales_summary} provider={bank.provider}/>}
                     {linkedCards.length ? <div className="cards-grid">{linkedCards.map(c => <CreditCard key={c.id} card={c} onSelect={() => {setChosenCard(c.id);onNavigate("cartoes");}}/>)}</div> : bank.provider === "pluggy" && <p>Nenhum cartão de crédito importado deste banco.</p>}
                   </details>;
                 })}
@@ -367,10 +390,13 @@ export function FinanceView({
                 <GatewayConnections connections={connections} refresh={refreshAccounts}/>
               </div>
             </div>}
+            {section === "avisos" && <Notices items={planned} onNavigate={onNavigate} onCard={setChosenCard}/>}
+            {section === "revisao" && <ReviewQueue categories={categories} accounts={accounts} onSaved={refreshAccounts}/>}
             {section === "extrato" && <BankStatement userId={session.user.id} accounts={accounts} connections={connections}/>}
             {section === "despesas" && <div className="panel-stack">
               <a className="text-button" href="#lancar-despesa">Lançar despesa manual</a>
-              <BankExpenses userId={session.user.id} accounts={accounts}/>
+              <ExpenseExplorer accounts={accounts}/>
+              <BankExpenses userId={session.user.id} accounts={accounts} cards={cards}/>
               <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />
             </div>}
             {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard key={card.id} card={card} selected={card.id === activeCard?.id} onSelect={() => setChosenCard(card.id)} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside>{activeCard && <CardHistory key={activeCard.id} userId={session.user.id} card={activeCard}/>}</div>}
@@ -378,6 +404,6 @@ export function FinanceView({
         </main>
         </>}
       </div>
-    </div>
+    </div></FinanceHistory.Provider>
   );
 }

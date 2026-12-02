@@ -289,3 +289,28 @@ input::placeholder { color: var(--muted); }
   .wallet-panel .cards-grid, .expense-form, .category-form { grid-template-columns: 1fr; }
   .activity-table th, .activity-table td { white-space: normal; }
 }
+
+
+.workspace[data-finance-theme="dark"] {
+  color-scheme:dark; --workspace:#171716; --panel:#222220; --ink:#f6f4ed;
+  --muted:#c4bfb6; --line:#45433e; --soft:#302f2b; --rust:#ffab87; --dark:#47423b; color:var(--ink);
+}
+body:has([data-finance-theme="dark"]){background:#101010}
+[data-finance-theme="dark"] :is(.panel,.metric-card,input,select,.search-field){border-color:var(--line)}
+[data-finance-theme="dark"] .expense-types button[aria-pressed="true"],
+[data-finance-theme="dark"] .expense-types button:hover{background:#493025;color:#fff;border-color:var(--peach)}
+[data-finance-theme="dark"] .avatar{color:#602815}
+[data-finance-theme="dark"] .entry-status{color:#f2c778}
+[data-finance-theme="dark"] .entry-status.settled{color:#91dbb9}
+[data-finance-theme="dark"] .bank-series a{color:var(--rust)}
+.theme-switch{display:grid;place-items:center;background:var(--panel);color:var(--ink);border:1px solid var(--line);width:38px;height:38px;border-radius:50%;font-size:1.25rem}
+.expense-form .check-line{display:flex;align-items:center;gap:8px}
+.review-row{padding-block:.5rem;border-bottom:1px solid var(--line)}
+.installments{padding-inline-start:1.5rem;color:var(--muted)}
+@media (max-width:1120px){.main-nav{max-width:100%;flex-wrap:wrap}.workspace-body{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:540px){
+  .workspace{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .main-nav button{white-space:normal}
+  .due-row{flex-wrap:wrap}
+  .theme-switch{width:32px;height:32px}
+}

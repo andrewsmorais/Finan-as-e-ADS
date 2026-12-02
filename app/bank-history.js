@@ -1,15 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { groups, identifyExpenses, spendingCategory, searchable } from "../lib/imported-expenses.mjs";
+import { groups, installmentInfo, identifyExpenses, spendingCategory, searchable } from "../lib/imported-expenses.mjs";
 
 const money = new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const todayInBrazil = () => new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
 const date = value => value.slice(0,10).split("-").reverse().join("/");
 
-function useHistory(userId, accountId, debitsOnly = false) {
+export const FinanceHistory = createContext(null);
+function useHistory(_userId,accountId,debitsOnly=false) {
+  const history=useContext(FinanceHistory);
+  const rows=useMemo(()=>history.rows.filter(r=>(!accountId || r.account_id===accountId) && (!debitsOnly || r.amount<0)),[history.rows,accountId,debitsOnly]);
+  return {...history,rows};
+}
+export function useFinanceHistory(userId, connections) {
   const [state, setState] = useState({rows:[],status:"loading"});
   const [attempt, setAttempt] = useState(0);
+  const snapshot = connections.map(c=>c.last_synced_at || c.id).join("|");
   useEffect(() => {
+    if (!userId) return;
     const controller = new AbortController();
     async function read() {
       setState({rows:[],status:"loading"});
@@ -17,10 +25,8 @@ function useHistory(userId, accountId, debitsOnly = false) {
       let cursor;
       try {
         while (!controller.signal.aborted) {
-          let query = supabase.from("transactions").select("id,account_id,description,amount,occurred_at,is_pending,source_details")
+          let query = supabase.from("finance_statement").select("id,account_id,description,amount,occurred_at,is_pending,source_details,assigned_category,match_key")
             .eq("user_id",userId).order("id").limit(500);
-          if (accountId) query = query.eq("account_id",accountId);
-          if (debitsOnly) query = query.lt("amount",0);
           if (cursor) query = query.gt("id",cursor);
           const {data,error} = await query.abortSignal(controller.signal);
           if (error) throw error;
@@ -35,16 +41,16 @@ function useHistory(userId, accountId, debitsOnly = false) {
     }
     read();
     return () => controller.abort();
-  },[userId,accountId,debitsOnly,attempt]);
+  },[userId,attempt,snapshot]);
   return {...state,retry:() => setAttempt(n => n+1)};
 }
 
-function ReadStatus({history}) {
+export function ReadStatus({history}) {
   if (history.status === "loading") return <p role="status">Consultando o histórico importado…</p>;
   return <p role="alert">Não foi possível carregar o histórico. <button className="secondary" onClick={history.retry}>Tentar novamente</button></p>;
 }
 
-function Movement({row, today, accountLabel}) {
+export function Movement({row, today, accountLabel}) {
   const meta = row.source_details || {};
   return <div className="due-row"><div><strong>{row.description}</strong>
     <small>{[date(row.occurred_at), row.occurred_at.slice(0,10) > today ? "Futuro" : row.is_pending ? "Pendente" : "Lançado",
@@ -52,7 +58,7 @@ function Movement({row, today, accountLabel}) {
     <b>{money.format(row.amount)}</b></div>;
 }
 
-export function BankExpenses({userId,accounts}) {
+export function BankExpenses({userId,accounts,cards}) {
   const history = useHistory(userId, null, true);
   const today = todayInBrazil();
   const found = useMemo(() => identifyExpenses(history.rows,accounts,today),[history.rows,accounts,today]);
@@ -69,9 +75,10 @@ export function BankExpenses({userId,accounts}) {
         const account = accounts.find(a => a.id === group.accountId);
         return <details className="bank-series" key={group.key}><summary>
           <span><strong>{group.latest.description}</strong><small>{groups[group.type]} · {account?.institution || account?.name} · {group.rows.length} lançamento(s)</small>
-          <small>Último débito em {date(group.latest.occurred_at)}</small></span><b>{money.format(Math.abs(group.latest.amount))}</b>
+          <small>Lançamento de {date(group.latest.occurred_at)}</small></span><b>{money.format(Math.abs(group.latest.amount))}</b>
         </summary>
         {group.type === "possible" && <p>Três cobranças com valores próximos e intervalos de 25 a 35 dias sugerem uma recorrência mensal.</p>}
+        {installmentInfo(group.latest).installments>1 && <InstallmentStatus group={group} today={today} card={cards.find(c=>c.account_id===group.accountId)}/>}
         {group.rows.map(row => <Movement key={row.id} row={row} today={today}/>)}</details>;
       })}
     </>}
@@ -144,4 +151,17 @@ export function BankStatement({userId,accounts,connections}) {
       {filtered.length > limit && <button className="secondary" onClick={() => setLimit(n => n+50)}>Ver mais lançamentos</button>}
     </>}
   </section>;
+}
+
+
+function InstallmentStatus({group,today,card}) {
+  const total=installmentInfo(group.latest).installments;
+  if (!Number.isInteger(total) || total<2 || total>600) return null;
+  const byPart=new Map(group.rows.map(r=>[installmentInfo(r).installment,r]));
+  return <ol className="installments">{Array.from({length:total},(_,i)=>{
+    const row=byPart.get(i+1);
+    const settled=card?.reported_bills?.some(b=>b.id===row?.source_details?.billId && b.amount>0 && b.remaining===0);
+    const label=!row ? "Sem lançamento do banco" : row.occurred_at.slice(0,10)>today ? "Agendada" : row.is_pending ? "Pendente" : settled ? "Fatura paga" : card ? "Lançada no cartão" : "Debitada";
+    return <li key={i}>Parcela {i+1}/{total} · {label}{row && " · "+date(row.occurred_at)}</li>;
+  })}</ol>;
 }

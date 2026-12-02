@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { InstallApp } from "./install-app";
 import { supabase } from "../lib/supabase";
 
 import { Brand, FinanceView, Icon } from "./finance-ui";
@@ -38,7 +39,7 @@ function Login({ onSession }) {
           <label>Senha<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
           {error && <p role="alert" className="form-error">{error}</p>}
           <button className="primary" disabled={loading}>{loading ? "Entrando…" : "Entrar"}</button>
-        </form>
+        <InstallApp/></form>
       </section>
     </main>
   );
@@ -56,7 +57,7 @@ function Dashboard({ session, onLogout }) {
   const [notice, setNotice] = useState("");
   const [categoryName, setCategoryName] = useState("");
   const [categoryKind, setCategoryKind] = useState("expense");
-  const [expenseForm, setExpenseForm] = useState({ description: "", notes: "", amount: "", category_id: "", expense_group: "subscription", due_date: new Date().toISOString().slice(0, 10) });
+  const [expenseForm, setExpenseForm] = useState({ description: "", notes: "", amount: "", category_id: "", expense_group: "subscription", automatic_debit:false, recurrence_frequency:"", series_end:"", due_date: new Date().toISOString().slice(0, 10) });
 
   async function loadData(background = false) {
     if (!supabase) return;
@@ -64,11 +65,11 @@ function Dashboard({ session, onLogout }) {
     const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult, connectionsResult] = await Promise.all([
       supabase.from("profiles").select("user_id").eq("user_id", session.user.id).maybeSingle(),
       supabase.from("financial_accounts").select("id,connection_id,name,account_type,balance_kind,current_balance,available_balance").order("name"),
-      supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on").order("name"),
+      supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on,reported_bills").order("name"),
       supabase.from("recurring_expenses").select("id,name,expected_amount,frequency,start_date,end_date,next_due_date,is_active,category_id").eq("is_active", true).order("next_due_date", { ascending: true }),
       supabase.from("categories").select("id,name,kind").order("name"),
-      supabase.from("manual_entries").select("id,description,notes,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
-      supabase.from("financial_connections").select("id,provider,external_item_id,display_name,last_synced_at").in("provider",["pluggy","cakto","asaas"]).eq("status","active").order("display_name")
+      supabase.from("manual_entries").select("id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
+      supabase.from("financial_connections").select("id,provider,external_item_id,display_name,last_synced_at,sales_summary").in("provider",["pluggy","cakto","asaas"]).eq("status","active").order("display_name")
     ]);
     if (!profileResult.data) await supabase.from("profiles").upsert({ user_id: session.user.id, timezone: "America/Sao_Paulo" });
     const linkedBanks = (connectionsResult.data || []).map(c => c.display_name.trim().toLowerCase() === "itau" ? {...c,display_name:"Itaú"} : c);
@@ -87,9 +88,7 @@ function Dashboard({ session, onLogout }) {
 
   const cashAccounts = useMemo(() => accounts.filter((item) => item.balance_kind === "cash"), [accounts]);
   const totalCash = cashAccounts.reduce((sum, item) => sum + Number(item.available_balance ?? item.current_balance ?? 0), 0);
-  const activeExpenses = recurring.reduce((sum, item) => sum + Number(item.expected_amount || 0), 0);
   const expensesPaid = manualEntries.filter((item) => item.entry_type === "expense" && item.is_paid).reduce((sum, item) => sum + Number(item.amount), 0);
-  const expensesDue = manualEntries.filter((item) => item.entry_type === "expense" && !item.is_paid).reduce((sum, item) => sum + Number(item.amount), 0);
   const incomeDue = manualEntries.filter((item) => item.entry_type === "income" && !item.is_paid).reduce((sum, item) => sum + Number(item.amount), 0);
 
   async function addCategory(event) {
@@ -104,7 +103,8 @@ function Dashboard({ session, onLogout }) {
 
   async function addExpense(event) {
     event.preventDefault();
-    const payload = { ...expenseForm, user_id: session.user.id, entry_type: "expense", amount: Number(expenseForm.amount || 0), category_id: expenseForm.category_id || null };
+    const payload = { ...expenseForm, user_id: session.user.id, entry_type: "expense", is_recurring:Boolean(expenseForm.recurrence_frequency),
+      recurrence_frequency:expenseForm.recurrence_frequency || null,series_start:expenseForm.recurrence_frequency?expenseForm.due_date:null,series_end:expenseForm.recurrence_frequency?(expenseForm.series_end || null):null, amount: Number(expenseForm.amount || 0), category_id: expenseForm.category_id || null };
     const { error } = await supabase.from("manual_entries").insert(payload);
     if (error) return setNotice("Confira os dados da despesa e tente novamente.");
     setNotice("Despesa adicionada ao seu planejamento.");
@@ -113,7 +113,7 @@ function Dashboard({ session, onLogout }) {
   }
 
   async function markAsPaid(entry) {
-    const { error } = await supabase.from("manual_entries").update({ is_paid: true, paid_at: new Date().toISOString() }).eq("id", entry.id);
+    const { error } = await supabase.rpc("pay_planned_expense",{entry:entry.id});
     if (error) return setNotice("Não foi possível atualizar este lançamento.");
     setNotice("Despesa marcada como paga."); loadData();
   }
@@ -133,7 +133,7 @@ function Dashboard({ session, onLogout }) {
       totalCash={totalCash}
       incomeDue={incomeDue}
       expensesPaid={expensesPaid}
-      expensesDue={expensesDue + activeExpenses}
+      recurring={recurring}
       loading={loading}
       notice={notice}
       onDismiss={() => setNotice("")}
@@ -161,5 +161,5 @@ export default function Home() {
   }, []);
   if (!checked) return <main className="boot">Abrindo seu painel…</main>;
   if (!session) return <Login onSession={setSession} />;
-  return <Dashboard session={session} onLogout={() => supabase.auth.signOut()} />;
+  return <Dashboard key={session.user.id} session={session} onLogout={() => supabase.auth.signOut()} />;
 }
