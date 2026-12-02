@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AdsMode } from "./ads-mode";
 import { PluggyPanel } from "./pluggy-panel";
+import { GatewayConnections } from "./gateway-connections";
+import { BankExpenses, BankStatement, CardHistory } from "./bank-history";
 import "./ads.css";
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -31,6 +33,7 @@ const shapes = {
 const sections = [
   ["financeiro", "Visão geral", "grid"],
   ["contas", "Contas", "bank"],
+  ["extrato", "Extrato", "receipt"],
   ["despesas", "Despesas", "receipt"],
   ["cartoes", "Cartões", "card"],
 ];
@@ -81,15 +84,25 @@ function AccountRow({ account }) {
   );
 }
 
-function CreditCard({ card }) {
+function cardName(card) {
+  const bank = card.institution?.trim();
+  if (!bank) return card.name;
+  const normalize = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  if (normalize(card.name).includes(normalize(bank))) return card.name;
+  return bank + " · " + card.name.charAt(0).toUpperCase() + card.name.slice(1);
+}
+
+function CreditCard({ card, onSelect, selected }) {
   return (
     <article className="credit-card">
       <div className="credit-top"><Icon name="card" /><small>{card.brand || "Cartão"}</small></div>
       <div>
-        <h3>{card.name}</h3>
+        <h3>{cardName(card)}</h3>
         {card.last4 && <p aria-label={`Final ${card.last4}`}>•••• {card.last4}</p>}
       </div>
       {card.available_credit != null && <div className="credit-limit"><span>Limite disponível</span><b>{money.format(Number(card.available_credit))}</b></div>}
+      {card.bill_due_on && <p>Vencimento informado: {displayDate(card.bill_due_on)}</p>}
+      {onSelect && <button className="secondary" aria-pressed={selected} onClick={onSelect}>Ver extrato de {cardName(card)}</button>}
     </article>
   );
 }
@@ -109,12 +122,14 @@ function BalancePanel({ accounts, totalCash, onNavigate }) {
   );
 }
 
-function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue }) {
+function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue, cards }) {
+  const today = localDate.format(new Date());
+  const upcoming = cards.filter(c => c.bill_due_on >= today).sort((a,b) => a.bill_due_on.localeCompare(b.bill_due_on));
   const metrics = [
     ["A receber", money.format(incomeDue), "income", "Receitas pendentes"],
     ["Despesas a vencer", money.format(expensesDue), "clock", "Inclui recorrências ativas"],
     ["Despesas pagas", money.format(expensesPaid), "check", "Lançamentos manuais"],
-    ["Contas conectadas", accountCount, "bank", "Contas e carteiras"],
+    ["Bancos conectados", accountCount, "bank", "Instituições vinculadas"],
   ];
   return (
     <section className="metric-grid" aria-label="Resumo financeiro">
@@ -123,6 +138,10 @@ function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue }) {
           <div><h2>{label}</h2><Icon name={icon} size={17} /></div>
           <strong>{value}</strong>
           <p>{detail}</p>
+          {label === "Despesas a vencer" && cards.length > 0 && <div className="bill-dates">
+            {upcoming.length > 0 ? upcoming.map(c => <small key={c.id}>{cardName(c)} · vence em {displayDate(c.bill_due_on)}</small>) :
+              <small>Próximo vencimento dos cartões ainda não informado.</small>}
+          </div>}
         </article>
       ))}
     </section>
@@ -209,7 +228,7 @@ function Activity({ entries, categories }) {
             const badge = item.is_paid ? (isIncome ? "Recebido" : "Pago") : "Pendente";
             return (
               <tr key={item.id}>
-                <th scope="row"><span>{item.description}</span><small>{category}</small></th>
+                <th scope="row"><span>{item.description}</span><small>{[category,item.notes].filter(Boolean).join(" · ")}</small></th>
                 <td>{displayDate(item.due_date)}</td>
                 <td><span className={`entry-status ${item.is_paid ? "settled" : "pending"}`}>{badge}</span></td>
                 <td>{isIncome ? "+" : "−"}{money.format(Number(item.amount))}</td>
@@ -228,12 +247,13 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
   return (
     <div className="detail-grid">
       <section className="panel expense-panel">
-        <h2>Lançar despesa</h2>
+        <h2 id="lancar-despesa">Lançar despesa manual</h2>
         <div className="expense-types" role="group" aria-label="Tipo de despesa">
           {expenseTypes.map(([id, label, detail]) => <button key={id} aria-pressed={expenseForm.expense_group === id} onClick={() => setField("expense_group", id)}><strong>{label}</strong><small>{detail}</small></button>)}
         </div>
         <form className="expense-form" onSubmit={onAddExpense}>
-          <label>Descrição<input required value={expenseForm.description} onChange={(event) => setField("description", event.target.value)} placeholder="Ex.: Internet residencial" /></label>
+          <label>Nome da despesa<input required value={expenseForm.description} onChange={(event) => setField("description", event.target.value)} placeholder="Ex.: Aluguel" /></label>
+          <label>Descrição (opcional)<input value={expenseForm.notes} onChange={(event) => setField("notes", event.target.value)} placeholder="Ex.: Apartamento, mês de dezembro" /></label>
           <label>Valor<input required type="number" min="0.01" step="0.01" value={expenseForm.amount} onChange={(event) => setField("amount", event.target.value)} placeholder="0,00" /></label>
           <label>Vencimento<input required type="date" value={expenseForm.due_date} onChange={(event) => setField("due_date", event.target.value)} /></label>
           <label>Categoria<select value={expenseForm.category_id} onChange={(event) => setField("category_id", event.target.value)}><option value="">Sem categoria</option>{categories.filter((item) => item.kind === "expense").map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
@@ -245,7 +265,7 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
           <h2>Próximas despesas</h2>
           {pending.length ? pending.map((item) => (
             <div className="due-row" key={item.id}>
-              <div><strong>{item.description}</strong><small>Vence em {displayDate(item.due_date)}</small></div>
+              <div><strong>{item.description}</strong>{item.notes && <small>{item.notes}</small>}<small>Vence em {displayDate(item.due_date)}</small></div>
               <b>{money.format(Number(item.amount))}</b>
               <button className="secondary" onClick={() => onMarkPaid(item)}>Paguei</button>
             </div>
@@ -267,6 +287,7 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
 const headings = {
   financeiro: ["Visão geral", "Acompanhe seu saldo, pagamentos e próximos vencimentos."],
   contas: ["Contas e saldos", "Acompanhe o saldo de cada instituição conectada."],
+  extrato: ["Extrato", "Consulte os movimentos das suas contas e cartões."],
   despesas: ["Despesas", "Organize lançamentos e dê baixa nos pagamentos."],
   cartoes: ["Cartões", "Acompanhe seus cartões e organize categorias de compra."],
 };
@@ -276,6 +297,8 @@ export function FinanceView({
   totalCash, incomeDue, expensesPaid, expensesDue, loading, notice, onDismiss, ...expenseProps
 }) {
   const [adsDark, setAdsDark] = useState(true);
+  const [chosenCard,setChosenCard] = useState(null);
+  const activeCard = cards.find(c => c.id === chosenCard) || cards[0];
   const isAds = section === "ads";
   const [title, subtitle] = headings[section] ?? [];
   const displayName = session.user.user_metadata?.name || session.user.user_metadata?.full_name || "Minha conta";
@@ -312,7 +335,7 @@ export function FinanceView({
               <>
                 <div className="overview-grid">
                   <BalancePanel accounts={accounts} totalCash={totalCash} onNavigate={onNavigate} />
-                  <Metrics accountCount={accounts.length} incomeDue={incomeDue} expensesPaid={expensesPaid} expensesDue={expensesDue} />
+                  <Metrics accountCount={connections.length} cards={cards} incomeDue={incomeDue} expensesPaid={expensesPaid} expensesDue={expensesDue} />
                   <MonthlyChart entries={manualEntries} />
                 </div>
                 <div className="overview-bottom">
@@ -325,11 +348,30 @@ export function FinanceView({
               </>
             )}
             {section === "contas" && <div className="detail-grid">
-              <section className="panel section-panel"><h2>Instituições conectadas</h2>{accounts.length ? accounts.map((account) => <AccountRow key={account.id} account={account} />) : <Empty title="Nenhuma conta sincronizada" detail="Importe uma conexão Pluggy para ver o saldo." />}</section>
-              <PluggyPanel key={session.user.id} connections={connections} refresh={refreshAccounts} />
+              <section className="panel section-panel"><h2>Instituições conectadas</h2>
+                {connections.map(bank => {
+                  const linked = accounts.filter(a => a.connection_id === bank.id);
+                  const linkedCards = cards.filter(c => linked.some(a => a.id === c.account_id));
+                  return <details className="bank-series" key={bank.id}>
+                    <summary><strong>{bank.display_name}</strong></summary>
+                    {linked.filter(a => a.balance_kind !== "credit").map(a => <AccountRow key={a.id} account={a}/>)}
+                    {linkedCards.length ? <div className="cards-grid">{linkedCards.map(c => <CreditCard key={c.id} card={c} onSelect={() => {setChosenCard(c.id);onNavigate("cartoes");}}/>)}</div> : bank.provider === "pluggy" && <p>Nenhum cartão de crédito importado deste banco.</p>}
+                  </details>;
+                })}
+                {!connections.length && <Empty title="Nenhum banco sincronizado" detail="Importe uma conexão Pluggy para ver o saldo." />}
+              </section>
+              <div className="panel-stack">{connections.some(c => c.provider === "pluggy") ? <details className="panel bank-series"><summary>Gerenciar conexões Pluggy</summary><PluggyPanel connections={connections.filter(c => c.provider === "pluggy")} refresh={refreshAccounts}/></details> :
+                <PluggyPanel connections={[]} refresh={refreshAccounts} />}
+                <GatewayConnections connections={connections} refresh={refreshAccounts}/>
+              </div>
             </div>}
-            {section === "despesas" && <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />}
-            {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard key={card.id} card={card} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside></div>}
+            {section === "extrato" && <BankStatement userId={session.user.id} accounts={accounts} connections={connections}/>}
+            {section === "despesas" && <div className="panel-stack">
+              <a className="text-button" href="#lancar-despesa">Lançar despesa manual</a>
+              <BankExpenses userId={session.user.id} accounts={accounts}/>
+              <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />
+            </div>}
+            {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard key={card.id} card={card} selected={card.id === activeCard?.id} onSelect={() => setChosenCard(card.id)} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside>{activeCard && <CardHistory key={activeCard.id} userId={session.user.id} card={activeCard}/>}</div>}
           </>}
         </main>
         </>}

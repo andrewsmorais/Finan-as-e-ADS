@@ -163,6 +163,16 @@ input::placeholder { color: var(--muted); }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .detail-grid .panel > h2, .section-panel > h2 { margin-bottom: 14px; }
 .panel-stack { display: grid; gap: 14px; min-width: 0; }
+.statement-filters { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); margin-bottom:20px; }
+.statement-filters label { display:grid; gap:5px; font-size:.86rem; }
+.bank-series { border-top:1px solid var(--line); padding-block:10px; }
+.bank-series summary { cursor:pointer; padding-block:6px; overflow-wrap:anywhere; }
+.bank-series summary span { display:inline-grid; gap:3px; vertical-align:middle; }
+.bank-series summary b { display:inline-block; margin-left:12px; }
+.bank-series small { color:var(--muted); }
+.bank-series .cards-grid { margin-top:10px; }
+.bill-dates { display:grid; gap:4px; font-size:.85rem; }
+.credit-card .secondary { white-space:normal; color:var(--ink); }
 .expense-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; margin-bottom: 17px; }
 .expense-types button { display: grid; align-content: start; text-align: left; gap: 4px; padding: 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .expense-types button:hover, .expense-types button[aria-pressed="true"] { background: #fff0e9; border-color: #df795b; }
