@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 export function PluggyPanel({ connections, refresh }) {
@@ -6,6 +6,23 @@ export function PluggyPanel({ connections, refresh }) {
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [access, setAccess] = useState("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    async function checkAccess() {
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (error || !data.user) throw new Error();
+        if (active) setAccess(data.user.app_metadata?.pluggy_owner === true ? "owner" : "restricted");
+      } catch {
+        if (active) setAccess("error");
+      }
+    }
+    checkAccess();
+    return () => { active = false; };
+  }, [attempt]);
 
   async function sync(id, name, isNew) {
     setBusy(true);
@@ -29,6 +46,17 @@ export function PluggyPanel({ connections, refresh }) {
       setBusy(false);
     }
   }
+
+  if (access !== "owner") return <section className="panel section-panel">
+    <h2>Conexões Pluggy</h2>
+    <p role="status">{access === "loading" ? "Verificando acesso…" : access === "restricted"
+      ? "A importação está disponível na conta do titular. Confira o e-mail em Minha conta."
+      : "Não foi possível verificar seu acesso."}</p>
+    {access !== "loading" && <button className="secondary" onClick={() => {
+      setAccess("loading");
+      setAttempt(current => current + 1);
+    }}>Verificar novamente</button>}
+  </section>;
 
   return <section className="panel section-panel">
     <h2>Conexões Pluggy</h2>

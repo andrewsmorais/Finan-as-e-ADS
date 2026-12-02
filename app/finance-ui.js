@@ -326,7 +326,7 @@ export function FinanceView({
             )}
             {section === "contas" && <div className="detail-grid">
               <section className="panel section-panel"><h2>Instituições conectadas</h2>{accounts.length ? accounts.map((account) => <AccountRow key={account.id} account={account} />) : <Empty title="Nenhuma conta sincronizada" detail="Importe uma conexão Pluggy para ver o saldo." />}</section>
-              {session.user.app_metadata?.pluggy_owner && <PluggyPanel connections={connections} refresh={refreshAccounts} />}
+              <PluggyPanel key={session.user.id} connections={connections} refresh={refreshAccounts} />
             </div>}
             {section === "despesas" && <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />}
             {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard key={card.id} card={card} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside></div>}
