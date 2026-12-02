@@ -68,7 +68,7 @@ function Dashboard({ session, onLogout }) {
       supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on,reported_bills").order("name"),
       supabase.from("recurring_expenses").select("id,name,expected_amount,frequency,start_date,end_date,next_due_date,is_active,category_id").eq("is_active", true).order("next_due_date", { ascending: true }),
       supabase.from("categories").select("id,name,kind").order("name"),
-      supabase.from("manual_entries").select("id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
+      supabase.from("manual_entries").select("id,invoice_account_id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
       supabase.from("financial_connections").select("id,provider,external_item_id,display_name,last_synced_at,sales_summary").in("provider",["pluggy","cakto","asaas"]).eq("status","active").order("display_name")
     ]);
     if (!profileResult.data) await supabase.from("profiles").upsert({ user_id: session.user.id, timezone: "America/Sao_Paulo" });

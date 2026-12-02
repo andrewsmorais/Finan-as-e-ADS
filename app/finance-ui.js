@@ -1,10 +1,11 @@
+import { supabase } from "../lib/supabase";
 import { InstallApp } from "./install-app";
 import { useState, useEffect, useMemo } from "react";
 import { AdsMode } from "./ads-mode";
 import { PluggyPanel } from "./pluggy-panel";
 import { GatewayConnections, SalesSummary } from "./gateway-connections";
 import { ExpenseExplorer, ReviewQueue, Notices } from "./finance-inbox";
-import { brazilDay, plannedExpenses, upcomingTotal } from "../lib/finance-planning.mjs";
+import { cardBills, brazilDay, plannedExpenses, upcomingTotal } from "../lib/finance-planning.mjs";
 import { FinanceHistory, useFinanceHistory, BankExpenses, BankStatement, CardHistory } from "./bank-history";
 import "./ads.css";
 
@@ -97,9 +98,9 @@ function cardName(card) {
   return bank + " · " + card.name.charAt(0).toUpperCase() + card.name.slice(1);
 }
 
-function CreditCard({ card, onSelect, selected }) {
+function CreditCard({ card, onSelect, selected, entries=[] }) {
   const today=brazilDay();
-  const bills=card.reported_bills || [];
+  const bills=cardBills(card,entries);
   const upcoming=bills.filter(b=>b.due>=today && b.remaining>0);
   const latest=bills.filter(b=>b.due<today).at(-1);
   return (
@@ -110,14 +111,36 @@ function CreditCard({ card, onSelect, selected }) {
         {card.last4 && <p aria-label={`Final ${card.last4}`}>•••• {card.last4}</p>}
       </div>
       {card.available_credit != null && <div className="credit-limit"><span>Limite disponível</span><b>{money.format(Number(card.available_credit))}</b></div>}
-      {upcoming.map(b=><p key={b.id}><strong>Fatura a vencer · {money.format(b.remaining)}</strong><br/>Vence em {displayDate(b.due)}{b.remaining<b.amount && " · pagamento parcial"}</p>)}
+      {upcoming.map(b=><p key={b.id}><strong>Fatura a vencer · {money.format(b.remaining)}</strong><br/>Vence em {displayDate(b.due)}{b.remaining<b.amount && " · pagamento parcial"}{b.manual && " · informada por você"}</p>)}
+      {bills.filter(b=>b.due>=today && b.remaining===0).map(b=><p key={b.id}>Fatura de {displayDate(b.due)} · {money.format(0)} a pagar</p>)}
       {card.bill_due_on>=today && !bills.some(b=>b.due===card.bill_due_on) && <p>Vence em {displayDate(card.bill_due_on)} · valor a confirmar pelo banco</p>}
-      {!upcoming.length && !(card.bill_due_on>=today) && <p>Próxima fatura a confirmar pelo banco.</p>}
+      {!bills.some(b=>b.due>=today) && !(card.bill_due_on>=today) && <p>Próxima fatura a confirmar pelo banco.</p>}
       {!upcoming.length && latest && <p>Última fatura informada · {money.format(latest.amount)} · {displayDate(latest.due)}</p>}
       {card.available_credit==null && <p>Limite disponível a confirmar pelo banco.</p>}
       {onSelect && <button className="secondary" aria-pressed={selected} onClick={onSelect}>Ver extrato de {cardName(card)}</button>}
     </article>
   );
+}
+
+function ManualBill({card,userId,entries,refresh}) {
+  const [date,setDate]=useState(""),[amount,setAmount]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (card.reported_bills?.some(b=>b.due===date)) return setMessage("O banco já informou a fatura deste vencimento.");
+    if (entries.some(e=>e.invoice_account_id===card.account_id && e.due_date===date)) return setMessage("Essa fatura já está cadastrada.");
+    setBusy(true);
+    try {
+      const {error}=await supabase.from("manual_entries").insert({user_id:userId,invoice_account_id:card.account_id,description:"Fatura · "+cardName(card),due_date:date,amount:Number(amount),expense_group:"card",entry_type:"expense"});
+      if(error) throw error;
+      await refresh();setDate("");setAmount("");setMessage("Fatura incluída no total a vencer.");
+    } catch {setMessage("Não foi possível salvar. Confira se essa fatura já existe.");} finally {setBusy(false);}
+  }
+  return <details className="panel bank-series"><summary>Informar fatura de {cardName(card)}</summary>
+    <p>Use o valor e a data da fatura no aplicativo do banco.</p><form onSubmit={save} className="expense-form">
+    <label>Vencimento da fatura<input type="date" required min={brazilDay()} value={date} onChange={e=>setDate(e.target.value)}/></label>
+    <label>Valor a pagar (R$)<input type="number" required min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+    <button className="primary" disabled={busy}>Salvar fatura</button></form>{message && <p role="status">{message}</p>}</details>;
 }
 
 function BalancePanel({ accounts, totalCash, onNavigate }) {
@@ -128,7 +151,7 @@ function BalancePanel({ accounts, totalCash, onNavigate }) {
       <strong className="balance-number">{money.format(totalCash || 0)}</strong>
       <p>{cashAccountCount ? `${cashAccountCount} ${cashAccountCount === 1 ? "conta com saldo em dinheiro" : "contas com saldo em dinheiro"}` : "As contas sincronizadas aparecem aqui."}</p>
       <div className="balance-accounts">
-        {accounts.slice(0, 2).map((account) => <AccountRow key={account.id} account={account} />)}
+        {accounts.filter(a=>a.balance_kind==="cash").slice(0, 2).map((account) => <AccountRow key={account.id} account={account} />)}
       </div>
       <button className="balance-link" onClick={() => onNavigate("contas")}>Ver contas <Icon name="arrow" size={16} /></button>
     </section>
@@ -366,7 +389,7 @@ export function FinanceView({
                   <Activity entries={manualEntries} categories={categories} />
                   <section className="panel wallet-panel">
                     <div className="panel-head"><h2>Meus cartões</h2><button className="text-button" onClick={() => onNavigate("cartoes")}>Ver cartões <Icon name="arrow" size={15} /></button></div>
-                    {cards.length ? <div className="cards-grid">{cards.slice(0, 2).map((card) => <CreditCard key={card.id} card={card} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões de crédito sincronizados aparecem aqui." />}
+                    {cards.length ? <div className="cards-grid">{cards.slice(0, 2).map((card) => <CreditCard entries={manualEntries} key={card.id} card={card} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões de crédito sincronizados aparecem aqui." />}
                   </section>
                 </div>
               </>
@@ -380,7 +403,7 @@ export function FinanceView({
                     <summary><strong>{bank.display_name}</strong></summary>
                     {linked.filter(a => a.balance_kind !== "credit").map(a => <AccountRow key={a.id} account={a}/>)}
                     {bank.sales_summary && <SalesSummary report={bank.sales_summary} provider={bank.provider}/>}
-                    {linkedCards.length ? <div className="cards-grid">{linkedCards.map(c => <CreditCard key={c.id} card={c} onSelect={() => {setChosenCard(c.id);onNavigate("cartoes");}}/>)}</div> : bank.provider === "pluggy" && <p>Nenhum cartão de crédito importado deste banco.</p>}
+                    {linkedCards.length ? <div className="cards-grid">{linkedCards.map(c => <CreditCard entries={manualEntries} key={c.id} card={c} onSelect={() => {setChosenCard(c.id);onNavigate("cartoes");}}/>)}</div> : bank.provider === "pluggy" && <p>Nenhum cartão de crédito importado deste banco.</p>}
                   </details>;
                 })}
                 {!connections.length && <Empty title="Nenhum banco sincronizado" detail="Importe uma conexão Pluggy para ver o saldo." />}
@@ -399,7 +422,8 @@ export function FinanceView({
               <BankExpenses userId={session.user.id} accounts={accounts} cards={cards}/>
               <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />
             </div>}
-            {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard key={card.id} card={card} selected={card.id === activeCard?.id} onSelect={() => setChosenCard(card.id)} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside>{activeCard && <CardHistory key={activeCard.id} userId={session.user.id} card={activeCard}/>}</div>}
+            {section === "cartoes" && <div className="detail-grid"><section className="panel"><h2>Seus cartões</h2>{cards.length ? <div className="cards-grid">{cards.map((card) => <CreditCard entries={manualEntries} key={card.id} card={card} selected={card.id === activeCard?.id} onSelect={() => setChosenCard(card.id)} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões aparecem aqui depois da sincronização das contas de crédito." />}</section><aside className="panel"><h2>Categorias de compra</h2><div className="category-chips">{[...new Set([...cardCategories, ...categories.filter((item) => item.kind === "expense").map((item) => item.name)])].map((name) => <span key={name}>{name}</span>)}</div><button className="secondary" onClick={() => onNavigate("despesas")}>Criar categoria</button></aside>{activeCard && <ManualBill key={"bill-"+activeCard.id} card={activeCard} entries={manualEntries} userId={session.user.id} refresh={refreshAccounts}/>}
+            {activeCard && <CardHistory key={activeCard.id} userId={session.user.id} card={activeCard}/>}</div>}
           </>}
         </main>
         </>}
