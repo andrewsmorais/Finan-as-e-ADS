@@ -1,3 +1,4 @@
+import { SalesSummary } from "./gateway-connections";
 import { useEffect, useMemo, useState } from "react";
 import {
   adsProfit, gateways, getPeriod, onlyAds, ownedChannels, paymentNames, platforms, summarizeAds, todayInPanel,
@@ -339,7 +340,7 @@ function CreativeBatches({ campaigns, data, offer, expenses }) {
   );
 }
 
-export function AdsMode({ Icon, dark, onToggleTheme, userId }) {
+export function AdsMode({ connections, Icon, dark, onToggleTheme, userId }) {
   const [view, setView] = useState("dashboard");
   const [preset, setPreset] = useState("7");
   const [account, setAccount] = useState("");
@@ -395,9 +396,10 @@ export function AdsMode({ Icon, dark, onToggleTheme, userId }) {
         </div>
         {view !== "connections" && <>
           <AdsFilters {...{ preset, setPreset, custom, setCustom, account, setAccount, offer, setOffer, period, invalid }} campaigns={campaigns} />
-          <p className="ads-note ads-source-note" role="status">Moeda: BRL · Fuso: São Paulo · Sincronização real: ainda não configurada</p>
+          <p className="ads-note ads-source-note" role="status">Moeda: BRL · Fuso: São Paulo · Gastos de anúncios: sem fonte conectada</p>
         </>}
         {view === "connections" ? <Connections /> : invalid ? <p className="notice" role="alert">Escolha um intervalo válido de até 12 meses, encerrado até hoje.</p> : <>
+          {view === "dashboard" && connections.filter(c=>c.sales_summary && ["cakto","asaas"].includes(c.provider)).map(c=><section key={c.id} className="panel"><h2>Vendas · {c.display_name}</h2><SalesSummary report={c.sales_summary} provider={c.provider}/></section>)}
           {view === "dashboard" && <AdsOverview data={data} previous={earlier} period={period} expenses={expenses}
             onExpenses={(key, value) => setExpenses((current) => ({ ...current, [key]: value }))}
             onCampaigns={showCampaigns} onConnect={() => setView("connections")} preferences={preferences} onPreference={changePreference} />}

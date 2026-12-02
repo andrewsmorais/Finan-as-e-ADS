@@ -65,7 +65,7 @@ function Dashboard({ session, onLogout }) {
     const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult, connectionsResult] = await Promise.all([
       supabase.from("profiles").select("user_id").eq("user_id", session.user.id).maybeSingle(),
       supabase.from("financial_accounts").select("id,connection_id,name,account_type,balance_kind,current_balance,available_balance").order("name"),
-      supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on,reported_bills").order("name"),
+      supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on,reported_bills,additional_ends").order("name"),
       supabase.from("recurring_expenses").select("id,name,expected_amount,frequency,start_date,end_date,next_due_date,is_active,category_id").eq("is_active", true).order("next_due_date", { ascending: true }),
       supabase.from("categories").select("id,name,kind").order("name"),
       supabase.from("manual_entries").select("id,invoice_account_id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
@@ -81,7 +81,9 @@ function Dashboard({ session, onLogout }) {
     setRecurring(recurringResult.data || []); setCategories(categoriesResult.data || []); setManualEntries(entriesResult.data || []);
     setLoading(false);
     setConnections(linkedBanks);
-    if (connectionsResult.error || accountsResult.error || cardsResult.error) setNotice("Não foi possível carregar todas as contas. Atualize a página para tentar novamente.");
+    const complete = ![connectionsResult,accountsResult,cardsResult,recurringResult,categoriesResult,entriesResult].some(result => result.error);
+    if (!complete) setNotice("Não foi possível carregar todas as contas. Atualize a página para tentar novamente.");
+    return complete;
   }
 
   useEffect(() => { loadData(); }, []);

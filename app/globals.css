@@ -314,3 +314,10 @@ body:has([data-finance-theme="dark"]){background:#101010}
   .due-row{flex-wrap:wrap}
   .theme-switch{width:32px;height:32px}
 }
+
+
+.source-refresh { display:flex; justify-content:flex-end; align-items:center; gap:.8rem; margin:.65rem 1.25rem; }
+.source-refresh [role="status"] { font-size:.85rem; overflow-wrap:anywhere; }
+.source-refresh .secondary { flex-shrink:0; }
+.card-endings { margin:.75rem 0; font-size:.9rem; }
+.card-endings summary { cursor:pointer; }

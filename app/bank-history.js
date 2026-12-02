@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { statementChannels, statementTypes, summarizeCard } from "../lib/statement-types.mjs";
 import { supabase } from "../lib/supabase";
 import { groups, installmentInfo, identifyExpenses, spendingCategory, searchable } from "../lib/imported-expenses.mjs";
 
@@ -54,7 +55,7 @@ export function Movement({row, today, accountLabel}) {
   const meta = row.source_details || {};
   return <div className="due-row"><div><strong>{row.description}</strong>
     <small>{[date(row.occurred_at), row.occurred_at.slice(0,10) > today ? "Futuro" : row.is_pending ? "Pendente" : "Lançado",
-      accountLabel, spendingCategory(row), meta.merchant, meta.installment && meta.installments > 1 ? "Parcela " + meta.installment + "/" + meta.installments : ""].filter(Boolean).join(" · ")}</small></div>
+      accountLabel, meta.cardLast4 && "Final "+meta.cardLast4, spendingCategory(row), meta.merchant, meta.installment && meta.installments > 1 ? "Parcela " + meta.installment + "/" + meta.installments : ""].filter(Boolean).join(" · ")}</small></div>
     <b>{money.format(row.amount)}</b></div>;
 }
 
@@ -89,10 +90,13 @@ export function CardHistory({userId, card}) {
   const history = useHistory(userId,card.account_id);
   const [limit,setLimit] = useState(15);
   const [period,setPeriod] = useState("past");
+  const [ending,setEnding] = useState("");
   const today = todayInBrazil();
-  const rows = useMemo(() => history.rows.filter(r => (r.occurred_at.slice(0,10) > today) === (period === "future"))
-    .sort((a,b) => period === "future" ? a.occurred_at.localeCompare(b.occurred_at) : b.occurred_at.localeCompare(a.occurred_at)),[history.rows,period,today]);
+  const endings = useMemo(() => summarizeCard(card,history.rows,today).ends,[card,history.rows,today]);
+  const rows = useMemo(() => history.rows.filter(r => (!ending || (r.source_details?.cardLast4 || "unknown") === ending) && (r.occurred_at.slice(0,10) > today) === (period === "future"))
+    .sort((a,b) => period === "future" ? a.occurred_at.localeCompare(b.occurred_at) : b.occurred_at.localeCompare(a.occurred_at)),[history.rows,period,today,ending]);
   return <section className="panel section-panel"><div className="panel-head"><h2>Extrato do cartão</h2>
+    <label>Cartão utilizado<select value={ending} onChange={e=>{setEnding(e.target.value);setLimit(15);}}><option value="">Todos os finais</option>{endings.map(c=><option key={c.end} value={c.end}>Final {c.end}</option>)}<option value="unknown">Sem final informado</option></select></label>
     <select aria-label="Período do extrato" value={period} onChange={e => {setLimit(15);setPeriod(e.target.value);}}>
       <option value="past">Até hoje</option><option value="future">Lançamentos futuros</option></select></div>
     {history.status !== "ready" ? <ReadStatus history={history}/> : <>
@@ -102,7 +106,7 @@ export function CardHistory({userId, card}) {
     </>}</section>;
 }
 
-const emptyFilters = {bank:"",account:"",category:"",direction:"",merchant:"",from:"",to:"",status:"posted"};
+const emptyFilters = {bank:"",channel:"",category:"",direction:"",merchant:"",from:"",to:"",status:"posted"};
 
 export function BankStatement({userId,accounts,connections}) {
   const history = useHistory(userId);
@@ -112,16 +116,16 @@ export function BankStatement({userId,accounts,connections}) {
   const all = useMemo(() => {
     const byId = new Map(accounts.map(a => [a.id,a]));
     return history.rows.map(row => ({
-      row, account:byId.get(row.account_id), category:spendingCategory(row),
+      row, account:byId.get(row.account_id), channels:statementChannels(row,byId.get(row.account_id)), category:spendingCategory(row),
       search:searchable([row.description,row.source_details?.merchant].join(" ")),
       day:row.occurred_at.slice(0,10)
     })).sort((a,b) => b.row.occurred_at.localeCompare(a.row.occurred_at));
   },[history.rows,accounts]);
   const choices = useMemo(() => [...new Set(all.map(item => item.category))].sort((a,b) => a.localeCompare(b,"pt-BR")),[all]);
   const query = searchable(filters.merchant.trim());
-  const filtered = all.filter(({row,account,category,search,day}) =>
+  const filtered = all.filter(({row,account,category,channels,search,day}) =>
     (!filters.bank || account?.connection_id === filters.bank) &&
-    (!filters.account || row.account_id === filters.account) &&
+    (!filters.channel || channels.includes(filters.channel)) &&
     (!filters.category || category === filters.category) &&
     (!filters.direction || (filters.direction === "out" ? row.amount < 0 : row.amount > 0)) &&
     (!filters.from || day >= filters.from) && (!filters.to || day <= filters.to) &&
@@ -130,12 +134,12 @@ export function BankStatement({userId,accounts,connections}) {
   );
   function field(name,value) {
     setLimit(30);
-    setFilters(f => ({...f,[name]:value,...(name==="bank" ? {account:""} : {})}));
+    setFilters(f => ({...f,[name]:value}));
   }
   return <section className="panel section-panel">
     <div className="statement-filters">
       <label>Banco<select value={filters.bank} onChange={e => field("bank",e.target.value)}><option value="">Todos os bancos</option>{connections.map(c => <option key={c.id} value={c.id}>{c.display_name}</option>)}</select></label>
-      <label>Conta ou cartão<select value={filters.account} onChange={e => field("account",e.target.value)}><option value="">Todas as contas e cartões</option>{accounts.filter(a => !filters.bank || filters.bank===a.connection_id).map(a => <option key={a.id} value={a.id}>{[a.institution,a.name].filter(Boolean).join(" · ")}</option>)}</select></label>
+      <label>Tipo de operação<select value={filters.channel} onChange={e => field("channel",e.target.value)}><option value="">Todas as operações</option>{Object.entries(statementTypes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label>Categoria do extrato<select value={filters.category} onChange={e => field("category",e.target.value)}><option value="">Todas as categorias</option>{choices.map(c => <option key={c}>{c}</option>)}</select></label>
       <label>Movimento<select value={filters.direction} onChange={e => field("direction",e.target.value)}><option value="">Entradas e saídas</option><option value="out">Saídas / débitos</option><option value="in">Entradas / créditos</option></select></label>
       <label>De<input type="date" max={filters.to} value={filters.from} onChange={e => field("from",e.target.value)} /></label>

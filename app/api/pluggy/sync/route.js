@@ -32,7 +32,7 @@ export async function POST(request) {
     const itemId = body.itemId.toLowerCase();
     const snapshot = await collectItem({ itemId, clientId, clientSecret });
     const db = createClient(url, secret, options);
-    const { error: saveError } = await db.rpc("sync_pluggy_item", {
+    const { error: saveError } = await db.rpc("sync_pluggy_card_item", {
       owner_id: data.user.id, item_id: itemId, label: body.label?.trim() || snapshot.name,
       started_at: startedAt, accounts: snapshot.accounts
     });
@@ -40,6 +40,7 @@ export async function POST(request) {
     if (saveError?.code === "P1001") return fail("Outra sincronização mais recente já foi salva. Atualize o painel.", 409);
     if (saveError) return fail("Não foi possível salvar a importação. Confira a chave de servidor e a migração do Supabase.", 503);
     return Response.json({
+      sourceUpdatedAt: snapshot.sourceUpdatedAt,
       accounts: snapshot.accounts.length,
       transactions: snapshot.accounts.reduce((sum, account) => sum + account.transactions.length, 0)
     }, { headers: { "Cache-Control": "no-store" } });

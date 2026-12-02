@@ -1,6 +1,8 @@
 import { supabase } from "../lib/supabase";
 import { InstallApp } from "./install-app";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useContext } from "react";
+import { summarizeCard } from "../lib/statement-types.mjs";
+import { SourceRefresh } from "./source-refresh";
 import { AdsMode } from "./ads-mode";
 import { PluggyPanel } from "./pluggy-panel";
 import { GatewayConnections, SalesSummary } from "./gateway-connections";
@@ -100,6 +102,8 @@ function cardName(card) {
 
 function CreditCard({ card, onSelect, selected, entries=[] }) {
   const today=brazilDay();
+  const history=useContext(FinanceHistory);
+  const spend=useMemo(()=>summarizeCard(card,history.rows,today),[card,history.rows,today]);
   const bills=cardBills(card,entries);
   const upcoming=bills.filter(b=>b.due>=today && b.remaining>0);
   const latest=bills.filter(b=>b.due<today).at(-1);
@@ -110,6 +114,7 @@ function CreditCard({ card, onSelect, selected, entries=[] }) {
         <h3>{cardName(card)}</h3>
         {card.last4 && <p aria-label={`Final ${card.last4}`}>•••• {card.last4}</p>}
       </div>
+      <div className="credit-limit"><span>Compras e débitos lançados no mês</span><b>{history.status==="ready" ? money.format(spend.cents/100) : history.status==="error" ? "Consulta indisponível" : "Consultando…"}</b></div>
       {card.available_credit != null && <div className="credit-limit"><span>Limite disponível</span><b>{money.format(Number(card.available_credit))}</b></div>}
       {upcoming.map(b=><p key={b.id}><strong>Fatura a vencer · {money.format(b.remaining)}</strong><br/>Vence em {displayDate(b.due)}{b.remaining<b.amount && " · pagamento parcial"}{b.manual && " · informada por você"}</p>)}
       {bills.filter(b=>b.due>=today && b.remaining===0).map(b=><p key={b.id}>Fatura de {displayDate(b.due)} · {money.format(0)} a pagar</p>)}
@@ -117,6 +122,11 @@ function CreditCard({ card, onSelect, selected, entries=[] }) {
       {!bills.some(b=>b.due>=today) && !(card.bill_due_on>=today) && <p>Próxima fatura a confirmar pelo banco.</p>}
       {!upcoming.length && latest && <p>Última fatura informada · {money.format(latest.amount)} · {displayDate(latest.due)}</p>}
       {card.available_credit==null && <p>Limite disponível a confirmar pelo banco.</p>}
+      {spend.ends.length>0 && onSelect && <details className="card-endings"><summary>Cartões por final ({spend.ends.length})</summary>
+        {spend.ends.map(c=><p key={c.end}>•••• {c.end} · {c.source}{history.status==="ready" && " · "+money.format(c.cents/100)+" identificado no mês"}</p>)}
+        {spend.unidentified>0 && <p>{money.format(spend.unidentified/100)} em lançamentos sem final informado.</p>}
+        {spend.ends.length>1 && <p>O banco informa a fatura e o limite para esta conta de crédito. Os valores aparecem uma única vez.</p>}
+      </details>}
       {onSelect && <button className="secondary" aria-pressed={selected} onClick={onSelect}>Ver extrato de {cardName(card)}</button>}
     </article>
   );
@@ -365,8 +375,9 @@ export function FinanceView({
           </details>
         </div>
       </header>
+      <SourceRefresh ads={isAds} connections={connections} reload={refreshAccounts} loading={loading}/>
       <div className="workspace-body">
-        {isAds ? <AdsMode Icon={Icon} dark={adsDark} userId={session.user.id} onToggleTheme={() => setAdsDark((current) => !current)} /> : <>
+        {isAds ? <AdsMode connections={connections} Icon={Icon} dark={adsDark} userId={session.user.id} onToggleTheme={() => setAdsDark((current) => !current)} /> : <>
         <nav className="main-nav" aria-label="Navegação financeira">
           {sections.map(([id, label, icon]) => <button key={id} aria-current={section === id ? "page" : undefined} onClick={() => onNavigate(id)}><Icon name={icon} size={17} /><span>{label}</span></button>)}
         </nav>
