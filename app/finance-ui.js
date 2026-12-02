@@ -124,7 +124,7 @@ function BalancePanel({ accounts, totalCash, onNavigate }) {
 
 function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue, cards }) {
   const today = localDate.format(new Date());
-  const upcoming = cards.filter(c => c.bill_due_on >= today).sort((a,b) => a.bill_due_on.localeCompare(b.bill_due_on));
+  const orderedCards = [...cards].sort((a,b) => (a.bill_due_on || "9999").localeCompare(b.bill_due_on || "9999"));
   const metrics = [
     ["A receber", money.format(incomeDue), "income", "Receitas pendentes"],
     ["Despesas a vencer", money.format(expensesDue), "clock", "Inclui recorrências ativas"],
@@ -139,8 +139,10 @@ function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue, cards }) 
           <strong>{value}</strong>
           <p>{detail}</p>
           {label === "Despesas a vencer" && cards.length > 0 && <div className="bill-dates">
-            {upcoming.length > 0 ? upcoming.map(c => <small key={c.id}>{cardName(c)} · vence em {displayDate(c.bill_due_on)}</small>) :
-              <small>Próximo vencimento dos cartões ainda não informado.</small>}
+            {orderedCards.map(c => <small key={c.id}><b>{cardName(c)}</b><br/>
+              {c.bill_due_on >= today ? "Vence em " + displayDate(c.bill_due_on) :
+                c.bill_due_on ? "Último vencimento informado: " + c.bill_due_on.split("-").reverse().join("/") + ". Próximo a confirmar." : "Vencimento a confirmar."}
+            </small>)}
           </div>}
         </article>
       ))}

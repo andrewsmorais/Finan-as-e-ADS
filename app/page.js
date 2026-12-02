@@ -71,14 +71,15 @@ function Dashboard({ session, onLogout }) {
       supabase.from("financial_connections").select("id,provider,external_item_id,display_name,last_synced_at").in("provider",["pluggy","cakto","asaas"]).eq("status","active").order("display_name")
     ]);
     if (!profileResult.data) await supabase.from("profiles").upsert({ user_id: session.user.id, timezone: "America/Sao_Paulo" });
-    const banks = new Map((connectionsResult.data || []).map(c => [c.id, c.display_name]));
+    const linkedBanks = (connectionsResult.data || []).map(c => c.display_name.trim().toLowerCase() === "itau" ? {...c,display_name:"Itaú"} : c);
+    const banks = new Map(linkedBanks.map(c => [c.id, c.display_name]));
     const linkedAccounts = (accountsResult.data || []).map(a => ({...a, institution: banks.get(a.connection_id)}));
     const accountsById = new Map(linkedAccounts.map(a => [a.id, a]));
     setAccounts(linkedAccounts);
     setCards((cardsResult.data || []).map(c => ({...c, institution: accountsById.get(c.account_id)?.institution})));
     setRecurring(recurringResult.data || []); setCategories(categoriesResult.data || []); setManualEntries(entriesResult.data || []);
     setLoading(false);
-    setConnections(connectionsResult.data || []);
+    setConnections(linkedBanks);
     if (connectionsResult.error || accountsResult.error || cardsResult.error) setNotice("Não foi possível carregar todas as contas. Atualize a página para tentar novamente.");
   }
 

@@ -171,7 +171,7 @@ input::placeholder { color: var(--muted); }
 .bank-series summary b { display:inline-block; margin-left:12px; }
 .bank-series small { color:var(--muted); }
 .bank-series .cards-grid { margin-top:10px; }
-.bill-dates { display:grid; gap:4px; font-size:.85rem; }
+.metric-card > .bill-dates { display:grid; gap:6px; font-size:.85rem; }
 .credit-card .secondary { white-space:normal; color:var(--ink); }
 .expense-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; margin-bottom: 17px; }
 .expense-types button { display: grid; align-content: start; text-align: left; gap: 4px; padding: 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
