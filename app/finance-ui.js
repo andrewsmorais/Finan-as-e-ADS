@@ -2,6 +2,8 @@ import { supabase } from "../lib/supabase";
 import { InstallApp } from "./install-app";
 import { useState, useEffect, useMemo, useContext } from "react";
 import { summarizeCard } from "../lib/statement-types.mjs";
+import {MatchReview, Forecast, MonthlyBudgets} from "./finance-review";
+import {settledCards, reportingEntries, paidThisMonth} from "../lib/finance-ledger.mjs";
 import { BankCommitments } from "./bank-commitments";
 import { SourceRefresh } from "./source-refresh";
 import { AdsMode } from "./ads-mode";
@@ -45,6 +47,8 @@ const sections = [
   ["cartoes", "Cartões", "card"],
   ["revisao","Para categorizar","receipt"],
   ["avisos","Avisos","clock"],
+  ["planejamento","Planejamento","chart"],
+  ["conciliacao","Conciliação","check"],
 ];
 
 const expenseTypes = [
@@ -173,7 +177,7 @@ function Metrics({ accountCount, incomeDue, expensesPaid, expensesDue }) {
   const metrics = [
     ["A receber", money.format(incomeDue), "income", "Receitas pendentes"],
     ["Despesas a vencer", expensesDue==null ? "…" : money.format(expensesDue), "clock", ""],
-    ["Despesas pagas", money.format(expensesPaid), "check", "Lançamentos manuais"],
+    ["Despesas pagas", expensesPaid==null?"…":money.format(expensesPaid), "check", "Saídas efetivadas no mês"],
     ["Bancos conectados", accountCount, "bank", "Instituições vinculadas"],
   ];
   return (
@@ -198,7 +202,7 @@ function buildMonthSeries(entries, count) {
   const byMonth = new Map(months.map((item) => [item.key, item]));
   for (const entry of entries) {
     if (!entry.is_paid) continue;
-    const date = entry.paid_at ? localDate.format(new Date(entry.paid_at)) : entry.due_date;
+    const date = entry.paid_at?.slice(0,10) || entry.due_date;
     const bucket = byMonth.get(date.slice(0, 7));
     if (bucket) bucket[entry.entry_type] += Number(entry.amount);
   }
@@ -208,15 +212,15 @@ function buildMonthSeries(entries, count) {
 function MonthlyChart({ entries }) {
   const [count, setCount] = useState(6);
   const months = buildMonthSeries(entries, count);
-  const peak = Math.max(0, ...months.flatMap(({ income, expense }) => [income, expense]));
+  const peak = Math.max(0, ...months.flatMap(({ income, expense }) => [income, Math.abs(expense)]));
   const targetStep = peak / 5;
   const magnitude = 10 ** Math.floor(Math.log10(targetStep || 1));
   const step = [1, 2, 2.5, 5, 10].find((value) => value * magnitude >= targetStep) * magnitude;
   const scale = step * 5;
   return (
     <section className="panel chart-panel" aria-labelledby="chart-title">
-      <div className="panel-head"><h2 id="chart-title">Fluxo mensal</h2><select aria-label="Período do fluxo mensal" value={count} onChange={(event) => setCount(Number(event.target.value))}><option value={6}>6 meses</option><option value={3}>3 meses</option></select></div>
-      <div className="chart-legend"><span><i /> Recebido</span><span><i /> Pago</span></div>
+      <div className="panel-head"><h2 id="chart-title">Receitas e despesas por mês</h2><select aria-label="Período do fluxo mensal" value={count} onChange={(event) => setCount(Number(event.target.value))}><option value={6}>6 meses</option><option value={3}>3 meses</option></select></div>
+      <div className="chart-legend"><span><i /> Recebido</span><span><i /> Despesas</span></div>
       {peak > 0 ? (
         <figure className="chart">
           <div className="chart-axis" aria-hidden="true">
@@ -226,15 +230,16 @@ function MonthlyChart({ entries }) {
           </div>
           <div className="chart-columns">
             {months.map(({ key, date, income, expense }) => (
-              <div className="chart-month" key={key} role="img" aria-label={`${monthLabel.format(date)}: ${money.format(income)} recebido, ${money.format(expense)} pago`} title={`Recebido: ${money.format(income)} · Pago: ${money.format(expense)}`}>
+              <div className="chart-month" key={key} role="img" aria-label={`${monthLabel.format(date)}: ${money.format(income)} recebido, ${money.format(expense)} em despesas`} title={`Recebido: ${money.format(income)} · Despesas: ${money.format(expense)}`}>
                 <div className="bar-pair" aria-hidden="true">
                   <i style={{ "--bar-height": `${100 * income / scale}%` }} />
-                  <i style={{ "--bar-height": `${100 * expense / scale}%` }} />
+                  <i style={{ "--bar-height": `${100 * Math.max(expense,0) / scale}%` }} />
                 </div>
                 <span aria-hidden="true">{monthLabel.format(date).replace(".", "")}</span>
               </div>
             ))}
           </div>
+          {months.some(m=>m.expense<0) && <figcaption>{months.filter(m=>m.expense<0).map(m=>monthLabel.format(m.date)+" · estornos superaram os gastos em "+money.format(-m.expense)).join(" / ")}</figcaption>}
         </figure>
       ) : <div className="chart-empty"><Icon name="chart" size={25} /><Empty title="Sem movimentações no período" detail="Receitas recebidas e despesas pagas aparecem no gráfico." /></div>}
     </section>
@@ -265,14 +270,14 @@ function Activity({ entries, categories }) {
           <thead><tr><th scope="col">Lançamento</th><th scope="col">Vencimento</th><th scope="col">Status</th><th scope="col">Valor</th></tr></thead>
           <tbody>{rows.map((item) => {
             const isIncome = item.entry_type === "income";
-            const category = byCategory.get(item.category_id) || (isIncome ? "Receita" : "Despesa");
-            const badge = item.is_paid ? (isIncome ? "Recebido" : "Pago") : "Pendente";
+            const category = item.category || byCategory.get(item.category_id) || (isIncome ? "Receita" : "Despesa");
+            const badge = item.amount<0 ? "Estorno" : item.is_paid ? (isIncome ? "Recebido" : "Pago") : "Pendente";
             return (
               <tr key={item.id}>
                 <th scope="row"><span>{item.description}</span><small>{[category,item.notes].filter(Boolean).join(" · ")}</small></th>
                 <td>{displayDate(item.due_date)}</td>
                 <td><span className={`entry-status ${item.is_paid ? "settled" : "pending"}`}>{badge}</span></td>
-                <td>{isIncome ? "+" : "−"}{money.format(Number(item.amount))}</td>
+                <td>{isIncome || item.amount<0 ? "+" : "−"}{money.format(Math.abs(item.amount))}</td>
               </tr>
             );
           })}</tbody>
@@ -329,6 +334,8 @@ function ExpensePage({ entries, categories, expenseForm, setExpenseForm, onAddEx
 }
 
 const headings = {
+  planejamento:["Planejamento","Acompanhe o resultado mensal e projete seu saldo."],
+  conciliacao:["Conciliação","Confira pagamentos e transferências que podem aparecer mais de uma vez."],
   financeiro: ["Visão geral", "Acompanhe seu saldo, pagamentos e próximos vencimentos."],
   contas: ["Contas e saldos", "Acompanhe o saldo de cada instituição conectada."],
   extrato: ["Extrato", "Consulte os movimentos das suas contas e cartões."],
@@ -339,17 +346,21 @@ const headings = {
 };
 
 export function FinanceView({
-  session, onLogout, section, onNavigate, accounts, connections, refreshAccounts, cards, categories, manualEntries,
-  totalCash, incomeDue, expensesPaid, recurring, loading, notice, onDismiss, ...expenseProps
+  session, onLogout, section, onNavigate, accounts, connections, refreshAccounts, cards:bankCards, categories, manualEntries, matches, ledgerReady,
+  totalCash, incomeDue, recurring, loading, notice, onDismiss, ...expenseProps
 }) {
   const [adsDark, setAdsDark] = useState(true);
   const [chosenCard,setChosenCard] = useState(null);
+  const cards=useMemo(()=>settledCards(bankCards,matches),[bankCards,matches]);
   const activeCard = cards.find(c => c.id === chosenCard) || cards[0];
   const isAds = section === "ads";
   const history=useFinanceHistory(isAds ? null : session.user.id, connections);
   const today=brazilDay();
   const planned=useMemo(()=>plannedExpenses({cards,entries:manualEntries,recurring,rows:history.rows,accounts,today}),[cards,manualEntries,recurring,history.rows,accounts,today]);
-  const expensesDue=history.status==="ready"?upcomingTotal(planned,today):null;
+  const ready=ledgerReady && history.status==="ready";
+  const ledger=useMemo(()=>reportingEntries({rows:history.rows,accounts,entries:manualEntries,categories,matches,today}),[history.rows,accounts,manualEntries,categories,matches,today]);
+  const expensesPaid=useMemo(()=>ready?paidThisMonth({rows:history.rows,accounts,matches,entries:manualEntries,today}):null,[history.rows,accounts,matches,manualEntries,today,ready]);
+  const expensesDue=ready?upcomingTotal(planned,today):null;
   const [dark,setDark]=useState(true);
   useEffect(()=>{try {setDark(localStorage.getItem("finance-theme")!=="light");} catch {}},[]);
   function changeTheme(){
@@ -395,10 +406,10 @@ export function FinanceView({
                   <BalancePanel accounts={accounts} totalCash={totalCash} onNavigate={onNavigate} />
                   <Metrics accountCount={connections.length} cards={cards} incomeDue={incomeDue} expensesPaid={expensesPaid} expensesDue={expensesDue} />
                   {history.status==="error" && <p role="alert">Falha ao consultar débitos. <button className="secondary" onClick={history.retry}>Tentar novamente</button></p>}
-                  <MonthlyChart entries={manualEntries} />
+                  {ready && <MonthlyChart entries={ledger} />}
                 </div>
                 <div className="overview-bottom">
-                  <Activity entries={manualEntries} categories={categories} />
+                  {ready && <Activity entries={ledger} categories={categories} />}
                   <section className="panel wallet-panel">
                     <div className="panel-head"><h2>Meus cartões</h2><button className="text-button" onClick={() => onNavigate("cartoes")}>Ver cartões <Icon name="arrow" size={15} /></button></div>
                     {cards.length ? <div className="cards-grid">{cards.slice(0, 2).map((card) => <CreditCard entries={manualEntries} key={card.id} card={card} />)}</div> : <Empty title="Nenhum cartão importado" detail="Cartões de crédito sincronizados aparecem aqui." />}
@@ -425,6 +436,10 @@ export function FinanceView({
                 <GatewayConnections connections={connections} refresh={refreshAccounts}/>
               </div>
             </div>}
+            {(section==="planejamento" || section==="conciliacao") && (!ready ? <section className="panel" role="status">{history.status==="loading"?"Consultando o extrato…":"Dados financeiros indisponíveis."} {history.status!=="loading" && <button className="secondary" onClick={()=>{refreshAccounts();history.retry();}}>Tentar novamente</button>}</section> :
+              section==="conciliacao" ? <MatchReview rows={history.rows} accounts={accounts} cards={cards} matches={matches} today={today} entries={manualEntries} refresh={refreshAccounts}/> :
+              <div className="panel-stack"><Forecast cash={totalCash} planned={planned} entries={manualEntries} recurring={recurring} cards={cards} today={today}/>
+                <MonthlyBudgets ledger={ledger} userId={session.user.id} categories={categories} connections={connections} today={today}/></div>)}
             {section === "avisos" && <Notices items={planned} onNavigate={onNavigate} onCard={setChosenCard}/>}
             {section === "revisao" && <ReviewQueue categories={categories} accounts={accounts} onSaved={refreshAccounts}/>}
             {section === "extrato" && <BankStatement userId={session.user.id} accounts={accounts} connections={connections}/>}

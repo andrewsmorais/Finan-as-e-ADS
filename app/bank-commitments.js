@@ -98,7 +98,7 @@ export function BankCommitments({connections,userId}) {
         return <details key={row.connection_id+row.candidate_key} className="bank-series"><summary>
           <span><strong>{e.name}</strong><small>{names.get(row.connection_id)} · {e.count} cobrança(s) · última em {date(e.last)}</small></span>
           <span>{money(e.average)} em média</span></summary>
-          <p>{e.source==="pluggy" ? "Identificada na análise de recorrências da Pluggy." : "Sugerida pelo histórico do extrato."}{!row.current_match && " Sem ocorrência identificada na consulta mais recente."}</p>
+          <p>{e.source==="pluggy" ? "Identificada na análise de recorrências da Pluggy." : "Sugerida pelo histórico do extrato."}{e.cadence && " Frequência observada: "+e.cadence+"."}{!row.current_match && " Sem ocorrência identificada na consulta mais recente."}</p>
           <div className="review-tabs">{tab==="pending" ? <>
             <button disabled={!!saving} className="primary" onClick={()=>decide(row,"confirmed")}>Confirmar assinatura</button>
             <button disabled={!!saving} className="secondary" onClick={()=>decide(row,"dismissed")}>Ignorar sugestão</button></> :

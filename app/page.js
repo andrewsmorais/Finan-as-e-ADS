@@ -45,6 +45,18 @@ function Login({ onSession }) {
   );
 }
 
+async function ownedPages(table,columns,userId,orders) {
+  const rows=[];
+  for(let offset=0;;offset+=500) {
+    let query=supabase.from(table).select(columns).eq("user_id",userId);
+    for(const field of orders) query=query.order(field);
+    const {data,error}=await query.range(offset,offset+499);
+    if(error) return {error};
+    rows.push(...data);
+    if(data.length<500) return {data:rows};
+  }
+}
+
 function Dashboard({ session, onLogout }) {
   const [section, setSection] = useState("financeiro");
   const [accounts, setAccounts] = useState([]);
@@ -53,6 +65,8 @@ function Dashboard({ session, onLogout }) {
   const [recurring, setRecurring] = useState([]);
   const [categories, setCategories] = useState([]);
   const [manualEntries, setManualEntries] = useState([]);
+  const [matches,setMatches]=useState([]);
+  const [ledgerReady,setLedgerReady]=useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [categoryName, setCategoryName] = useState("");
@@ -62,13 +76,14 @@ function Dashboard({ session, onLogout }) {
   async function loadData(background = false) {
     if (!supabase) return;
     if (!background) setLoading(true);
-    const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult, connectionsResult] = await Promise.all([
+    const [profileResult, accountsResult, cardsResult, recurringResult, categoriesResult, entriesResult, matchesResult, connectionsResult] = await Promise.all([
       supabase.from("profiles").select("user_id").eq("user_id", session.user.id).maybeSingle(),
       supabase.from("financial_accounts").select("id,connection_id,name,account_type,balance_kind,current_balance,available_balance").order("name"),
       supabase.from("cards").select("id,account_id,name,brand,last4,credit_limit,available_credit,closing_day,due_day,bill_due_on,reported_bills,additional_ends").order("name"),
       supabase.from("recurring_expenses").select("id,name,expected_amount,frequency,start_date,end_date,next_due_date,is_active,category_id").eq("is_active", true).order("next_due_date", { ascending: true }),
       supabase.from("categories").select("id,name,kind").order("name"),
-      supabase.from("manual_entries").select("id,invoice_account_id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at").order("due_date", { ascending: true }),
+      ownedPages("manual_entries","id,invoice_account_id,description,notes,automatic_debit,is_recurring,recurrence_frequency,series_start,series_end,amount,entry_type,expense_group,due_date,paid_at,is_paid,category_id,created_at",session.user.id,["due_date","id"]),
+      ownedPages("finance_matches","movement,target,kind,accepted,settled_total",session.user.id,["movement","kind","target"]),
       supabase.from("financial_connections").select("id,provider,external_item_id,display_name,last_synced_at,sales_summary").in("provider",["pluggy","cakto","asaas"]).eq("status","active").order("display_name")
     ]);
     if (!profileResult.data) await supabase.from("profiles").upsert({ user_id: session.user.id, timezone: "America/Sao_Paulo" });
@@ -81,7 +96,9 @@ function Dashboard({ session, onLogout }) {
     setRecurring(recurringResult.data || []); setCategories(categoriesResult.data || []); setManualEntries(entriesResult.data || []);
     setLoading(false);
     setConnections(linkedBanks);
-    const complete = ![connectionsResult,accountsResult,cardsResult,recurringResult,categoriesResult,entriesResult].some(result => result.error);
+    setMatches(matchesResult.data || []);
+    const complete = ![connectionsResult,accountsResult,cardsResult,recurringResult,categoriesResult,entriesResult,matchesResult].some(result => result.error);
+    setLedgerReady(complete);
     if (!complete) setNotice("Não foi possível carregar todas as contas. Atualize a página para tentar novamente.");
     return complete;
   }
@@ -90,7 +107,6 @@ function Dashboard({ session, onLogout }) {
 
   const cashAccounts = useMemo(() => accounts.filter((item) => item.balance_kind === "cash"), [accounts]);
   const totalCash = cashAccounts.reduce((sum, item) => sum + Number(item.available_balance ?? item.current_balance ?? 0), 0);
-  const expensesPaid = manualEntries.filter((item) => item.entry_type === "expense" && item.is_paid).reduce((sum, item) => sum + Number(item.amount), 0);
   const incomeDue = manualEntries.filter((item) => item.entry_type === "income" && !item.is_paid).reduce((sum, item) => sum + Number(item.amount), 0);
 
   async function addCategory(event) {
@@ -134,7 +150,7 @@ function Dashboard({ session, onLogout }) {
       manualEntries={manualEntries}
       totalCash={totalCash}
       incomeDue={incomeDue}
-      expensesPaid={expensesPaid}
+      matches={matches} ledgerReady={ledgerReady}
       recurring={recurring}
       loading={loading}
       notice={notice}

@@ -78,7 +78,7 @@ export function BankExpenses({userId,accounts,cards}) {
           <span><strong>{group.latest.description}</strong><small>{groups[group.type]} · {account?.institution || account?.name} · {group.rows.length} lançamento(s)</small>
           <small>Lançamento de {date(group.latest.occurred_at)}</small></span><b>{money.format(Math.abs(group.latest.amount))}</b>
         </summary>
-        {group.type === "possible" && <p>Três cobranças com valores próximos e intervalos de 25 a 35 dias sugerem uma recorrência mensal.</p>}
+        {group.type === "possible" && <p>Os intervalos entre cobranças de valores próximos sugerem uma recorrência {group.cadence}.</p>}
         {installmentInfo(group.latest).installments>1 && <InstallmentStatus group={group} today={today} card={cards.find(c=>c.account_id===group.accountId)}/>}
         {group.rows.map(row => <Movement key={row.id} row={row} today={today}/>)}</details>;
       })}
