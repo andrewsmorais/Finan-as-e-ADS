@@ -2,6 +2,7 @@ import { supabase } from "../lib/supabase";
 import { InstallApp } from "./install-app";
 import { useState, useEffect, useMemo, useContext } from "react";
 import { summarizeCard } from "../lib/statement-types.mjs";
+import { BankCommitments } from "./bank-commitments";
 import { SourceRefresh } from "./source-refresh";
 import { AdsMode } from "./ads-mode";
 import { PluggyPanel } from "./pluggy-panel";
@@ -429,6 +430,7 @@ export function FinanceView({
             {section === "extrato" && <BankStatement userId={session.user.id} accounts={accounts} connections={connections}/>}
             {section === "despesas" && <div className="panel-stack">
               <a className="text-button" href="#lancar-despesa">Lançar despesa manual</a>
+              <BankCommitments connections={connections} userId={session.user.id}/>
               <ExpenseExplorer accounts={accounts}/>
               <BankExpenses userId={session.user.id} accounts={accounts} cards={cards}/>
               <ExpensePage entries={manualEntries} categories={categories} {...expenseProps} />

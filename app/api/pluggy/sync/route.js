@@ -32,9 +32,9 @@ export async function POST(request) {
     const itemId = body.itemId.toLowerCase();
     const snapshot = await collectItem({ itemId, clientId, clientSecret });
     const db = createClient(url, secret, options);
-    const { error: saveError } = await db.rpc("sync_pluggy_card_item", {
+    const { error: saveError } = await db.rpc("sync_pluggy_expense_item", {
       owner_id: data.user.id, item_id: itemId, label: body.label?.trim() || snapshot.name,
-      started_at: startedAt, accounts: snapshot.accounts
+      started_at: startedAt, accounts: snapshot.accounts, insights: snapshot.insights
     });
     if (saveError?.code === "P1002") return fail("O painel já tem cinco conexões cadastradas.", 409);
     if (saveError?.code === "P1001") return fail("Outra sincronização mais recente já foi salva. Atualize o painel.", 409);

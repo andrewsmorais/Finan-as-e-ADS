@@ -321,3 +321,11 @@ body:has([data-finance-theme="dark"]){background:#101010}
 .source-refresh .secondary { flex-shrink:0; }
 .card-endings { margin:.75rem 0; font-size:.9rem; }
 .card-endings summary { cursor:pointer; }
+
+
+.review-tabs { display:flex; flex-wrap:wrap; gap:.5rem; margin-block:.75rem; }
+.commitment-bank { margin-top:1rem; }
+.commitment-bank h3 { font-size:1rem; }
+.contract-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); gap:1rem; }
+.contract-facts dt { font-size:.85rem; }
+.contract-facts dd { font-weight:600; margin:0; }
