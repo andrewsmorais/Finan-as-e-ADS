@@ -35,7 +35,7 @@ export function SourceRefresh({ ads, connections, reload, loading }) {
         } catch { messages.push(c.display_name+" · falha de conexão."); }
       }
       if (!await reload()) messages.push("Falha ao reler os dados do painel.");
-      if (ads) messages.push("Gastos de anúncios sem fonte conectada.");
+      if (ads) { window.dispatchEvent(new Event("ads:refresh")); messages.push("Consulta às contas de anúncio solicitada."); }
       if (!sources.length) messages.push(ads?"Nenhum gateway de vendas conectado.":"Nenhuma conexão financeira cadastrada.");
       else if (!ads && sources.some(c=>c.provider==="pluggy")) messages.push("O Meu Pluggy atualiza os dados de origem a cada 24 horas.");
     } catch (error) { messages.push(error.message || "Tente atualizar novamente."); }

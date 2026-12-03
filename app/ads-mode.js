@@ -1,3 +1,4 @@
+import { AdConnections, LiveCampaigns, useAdsConnections, useReports } from "./ad-integrations";
 import { SalesSummary } from "./gateway-connections";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -208,7 +209,7 @@ function AdsOverview({ data, previous, period, expenses, onExpenses, onCampaigns
   const steps = [["Checkouts iniciados", current.checkout], ["Compras principais", current.principalSales], ["Upsell 1", current.upsell1], ["Upsell 2", current.upsell2]];
   return (
     <div className="ads-overview-stack">
-      <div className="ads-integration-strip"><div><p><strong>Integrações aguardando conexão</strong></p><p>Conecte as plataformas e os gateways para cruzar investimento e vendas confirmadas.</p></div><button className="secondary" onClick={onConnect}>Ver conexões</button></div>
+      <div className="ads-integration-strip"><div><p><strong>Contas de anúncio e gateways</strong></p><p>Conecte as plataformas e os gateways para cruzar investimento e vendas confirmadas.</p></div><button className="secondary" onClick={onConnect}>Ver conexões</button></div>
       <div className="ads-summary">
         <section className="balance-panel ads-revenue">
           <h2>Faturamento líquido</h2>
@@ -311,17 +312,14 @@ function Sales({ events }) {
   );
 }
 
-function Connections() {
+function Connections({providers}) {
   return (
     <div className="ads-analysis">
-      <section className="panel">
-        <h2>Plataformas de anúncio</h2>
-        <ul className="ads-connection-list">{platforms.map(({ id, name, detail }) => <li key={id}><div><strong>{name}</strong><small>{detail}</small></div><span className="entry-status pending">Não conectado</span></li>)}</ul>
-      </section>
+      <AdConnections connections={providers} />
       <section className="panel">
         <h2>Gateways de venda</h2>
         <ul className="ads-connection-list">{gateways.map((name) => <li key={name}><strong>{name}</strong><span className="entry-status pending">Não conectado</span></li>)}</ul>
-        <p className="ads-note">Endereços de webhook, parâmetros de anúncios e script de rastreio estarão disponíveis após configurar e validar as integrações.</p>
+        <p className="ads-note">A atribuição de uma venda depende de o checkout devolver os parâmetros de origem.</p>
       </section>
     </div>
   );
@@ -341,7 +339,7 @@ function CreativeBatches({ campaigns, data, offer, expenses }) {
 }
 
 export function AdsMode({ connections, Icon, dark, onToggleTheme, userId }) {
-  const [view, setView] = useState("dashboard");
+  const [view, setView] = useState(() => new URLSearchParams(location.search).has("ads") ? "connections" : "dashboard");
   const [preset, setPreset] = useState("7");
   const [account, setAccount] = useState("");
   const [offer, setOffer] = useState("");
@@ -352,7 +350,10 @@ export function AdsMode({ connections, Icon, dark, onToggleTheme, userId }) {
   const period = getPeriod(today, preset, custom);
   const invalid = !period.start || !period.end || period.start > period.end || period.end > today ||
     period.start < getPeriod(period.end || today, "12m").start;
-  const data = useMemo(() => ({ spend: [], events: [] }), []);
+  const providers=useAdsConnections(userId);
+  const {accounts:adAccounts,reports,ready}=useReports(providers.status,period,account,invalid);
+  const allReportsUsable=reports.every(r=>r.spend && r.a.currency==="BRL");
+  const data={events:[],spend:allReportsUsable?reports.flatMap(r=>r.spend.map(line=>({cents:Math.round(line.amount*100),platform:r.p}))):[]};
   const earlier = useMemo(() => ({ spend: [], events: [] }), []);
   const campaigns = [];
   const currentTitle = navigation.find(([id]) => id === view)[1];
@@ -378,7 +379,7 @@ export function AdsMode({ connections, Icon, dark, onToggleTheme, userId }) {
   }
 
   function showCampaigns(platform) {
-    setAccount(platform);
+    setAccount(adAccounts.find(x=>x.p===platform)?.key||"");
     setView("campaigns");
   }
 
@@ -395,15 +396,16 @@ export function AdsMode({ connections, Icon, dark, onToggleTheme, userId }) {
           </div>
         </div>
         {view !== "connections" && <>
-          <AdsFilters {...{ preset, setPreset, custom, setCustom, account, setAccount, offer, setOffer, period, invalid }} campaigns={campaigns} />
-          <p className="ads-note ads-source-note" role="status">Moeda: BRL · Fuso: São Paulo · Gastos de anúncios: sem fonte conectada</p>
+          <AdsFilters {...{ preset, setPreset, custom, setCustom, account, setAccount, offer, setOffer, period, invalid }} campaigns={adAccounts.map(x=>({id:x.key,platform:x.key,account:x.a.name}))} />
+          <p className="ads-note ads-source-note" role="status">{providers.error || (adAccounts.length ? "Relatórios no fuso de cada conta. " + (allReportsUsable ? "Resumo em BRL." : "Total indisponível. Consulte os gastos por conta em Campanhas.") : "Selecione uma conta de anúncios em Conectar.")}</p>
         </>}
-        {view === "connections" ? <Connections /> : invalid ? <p className="notice" role="alert">Escolha um intervalo válido de até 12 meses, encerrado até hoje.</p> : <>
+        {providers.error && <p role="alert">{providers.error}</p>}
+        {view === "connections" ? <Connections providers={providers} /> : invalid ? <p className="notice" role="alert">Escolha um intervalo válido de até 12 meses, encerrado até hoje.</p> : <>
           {view === "dashboard" && connections.filter(c=>c.sales_summary && ["cakto","asaas"].includes(c.provider)).map(c=><section key={c.id} className="panel"><h2>Vendas · {c.display_name}</h2><SalesSummary report={c.sales_summary} provider={c.provider}/></section>)}
           {view === "dashboard" && <AdsOverview data={data} previous={earlier} period={period} expenses={expenses}
             onExpenses={(key, value) => setExpenses((current) => ({ ...current, [key]: value }))}
             onCampaigns={showCampaigns} onConnect={() => setView("connections")} preferences={preferences} onPreference={changePreference} />}
-          {view === "campaigns" && <Campaigns key={account + ":" + offer} campaigns={campaigns} data={data} expenses={expenses} />}
+          {view === "campaigns" && <LiveCampaigns reports={reports} ready={ready} refresh={providers.refresh} onConnect={()=>setView("connections")} />}
           {view === "sales" && <Sales key={[period.start, period.end, account, offer].join(":")} events={data.events} />}
           {view === "creatives" && <CreativeBatches campaigns={campaigns} data={data} offer={offer} expenses={expenses} />}
         </>}

@@ -1,7 +1,9 @@
 "use client";
+import "./connections.css";
 
 import { useEffect, useMemo, useState } from "react";
 import { InstallApp } from "./install-app";
+import { Assistentes } from "./assistentes";
 import { supabase } from "../lib/supabase";
 
 import { Brand, FinanceView, Icon } from "./finance-ui";
@@ -58,7 +60,7 @@ async function ownedPages(table,columns,userId,orders) {
 }
 
 function Dashboard({ session, onLogout }) {
-  const [section, setSection] = useState("financeiro");
+  const [section, setSection] = useState(() => new URLSearchParams(location.search).has("ads") ? "ads" : "financeiro");
   const [accounts, setAccounts] = useState([]);
   const [connections, setConnections] = useState([]);
   const [cards, setCards] = useState([]);
@@ -179,5 +181,7 @@ export default function Home() {
   }, []);
   if (!checked) return <main className="boot">Abrindo seu painel…</main>;
   if (!session) return <Login onSession={setSession} />;
+  const assistant=new URLSearchParams(window.location.search).get("assistente");
+  if(assistant)return <Assistentes key={session.user.id} authorize={assistant==="autorizar"} />;
   return <Dashboard key={session.user.id} session={session} onLogout={() => supabase.auth.signOut()} />;
 }

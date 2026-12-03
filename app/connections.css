@@ -1,0 +1,72 @@
+.assistant-page {
+  max-width: 48rem;
+  margin: clamp(1rem, 5vw, 4rem) auto;
+  padding: 1rem;
+  color: #26241f;
+}
+.assistant-page > .panel {
+  margin-top: 1rem;
+  background: white;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+}
+.assistant-page h2 {
+  margin-top: 2rem;
+}
+.assistant-page label,
+.connection-form label {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.65rem 0;
+}
+.assistant-page label:has(input[type="checkbox"]),
+.connection-form label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.assistant-page input[type="checkbox"],
+.connection-form input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.provider-row {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid #8884;
+}
+.provider-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.7rem 0;
+}
+.provider-line h3 {
+  margin: 0;
+}
+.provider-line small,
+.connection-form code {
+  display: block;
+}
+.connection-form {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.connection-form label,
+.connection-form textarea,
+.connection-form input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+}
+.connection-form textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
+.account-popover a {
+  padding: 0.6rem;
+  color: inherit;
+}
+.assistant-page input:not([type="checkbox"]) {
+  width: 100%;
+}

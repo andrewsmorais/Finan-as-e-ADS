@@ -383,7 +383,7 @@ export function FinanceView({
           {!isAds && <button className="theme-switch" aria-label={dark?"Usar tema claro":"Usar tema escuro"} title={dark?"Usar tema claro":"Usar tema escuro"} onClick={changeTheme}>{dark?"☀":"☾"}</button>}
           <details className="account-menu">
             <summary aria-label="Abrir menu da conta"><span className="avatar">{initial}</span><span className="account-name">{displayName}</span><Icon name="down" size={14} /></summary>
-            <div className="account-popover"><p>{session.user.email}</p><InstallApp/><button onClick={onLogout}><Icon name="exit" size={16} /> Sair</button></div>
+            <div className="account-popover"><p>{session.user.email}</p><a href="/?assistente=conexoes">Conexões com assistentes</a><InstallApp/><button onClick={onLogout}><Icon name="exit" size={16} /> Sair</button></div>
           </details>
         </div>
       </header>
